@@ -20,7 +20,7 @@
 {"kcrsa16"      , 0, {"P",0}, "d,s,t", MATCH_KCRSA16  , MASK_KCRSA16   , match_opcode, 0},
 {"ukcrsa16"     , 0, {"P",0}, "d,s,t", MATCH_UKCRSA16 , MASK_UKCRSA16  , match_opcode, 0},
 {"stas16"       , 0, {"P",0}, "d,s,t", MATCH_STAS16   , MASK_STAS16    , match_opcode, 0},
-{"0100010"      , 0, {"P",0}, "d,s,t", MATCH_0100010  , MASK_0100010   , match_opcode, 0},
+{"rstas16"      , 0, {"P",0}, "d,s,t", MATCH_RSTAS16  , MASK_RSTAS16   , match_opcode, 0},
 {"urstas16"     , 0, {"P",0}, "d,s,t", MATCH_URSTAS16 , MASK_URSTAS16  , match_opcode, 0},
 {"kstas16"      , 0, {"P",0}, "d,s,t", MATCH_KSTAS16  , MASK_KSTAS16   , match_opcode, 0},
 {"ukstas16"     , 0, {"P",0}, "d,s,t", MATCH_UKSTAS16 , MASK_UKSTAS16  , match_opcode, 0},
