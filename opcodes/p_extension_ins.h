@@ -367,5 +367,6 @@
 {"uradd32"      , 64, {"P",0}, "d,s,t", MATCH_URADD32  , MASK_URADD32   , match_opcode, 0},
 {"urcras32"     , 64, {"P",0}, "d,s,t", MATCH_URCRAS32 , MASK_URCRAS32  , match_opcode, 0},
 {"urcrsa32"     , 64, {"P",0}, "d,s,t", MATCH_URCRSA32 , MASK_URCRSA32  , match_opcode, 0},
+{"urstas32"     , 64, {"P",0}, "d,s,t", MATCH_URSTAS32 , MASK_URSTAS32  , match_opcode, 0},
 {"urstsa32"     , 64, {"P",0}, "d,s,t", MATCH_URSTSA32 , MASK_URSTSA32  , match_opcode, 0},
 {"ursub32"      , 64, {"P",0}, "d,s,t", MATCH_URSUB32  , MASK_URSUB32   , match_opcode, 0},
