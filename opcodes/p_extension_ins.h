@@ -288,6 +288,10 @@
 {"duclip16"     , 32, {"P",0}, "d,s,i4", MATCH_DUCLIP16 , MASK_DUCLIP16  , match_opcode, 0},
 {"dkhm16"       , 32, {"P",0}, "d,s,t", MATCH_DKHM16   , MASK_DKHM16    , match_opcode, 0},
 {"dkslra16"     , 32, {"P",0}, "d,s,t", MATCH_DKSLRA16 , MASK_DKSLRA16  , match_opcode, 0},
+{"expd80"       , 0, {"P",0}, "d,s", MATCH_EXPD80   , MASK_EXPD80    , match_opcode, 0},
+{"expd81"       , 0, {"P",0}, "d,s", MATCH_EXPD81   , MASK_EXPD81    , match_opcode, 0},
+{"expd82"       , 0, {"P",0}, "d,s", MATCH_EXPD82   , MASK_EXPD82    , match_opcode, 0},
+{"expd83"       , 0, {"P",0}, "d,s", MATCH_EXPD83   , MASK_EXPD83    , match_opcode, 0},
 // for dsp rv64 only
 {"add32"        , 64, {"P",0}, "d,s,t", MATCH_ADD32    , MASK_ADD32     , match_opcode, 0},
 {"cras32"       , 64, {"P",0}, "d,s,t", MATCH_CRAS32   , MASK_CRAS32    , match_opcode, 0},
