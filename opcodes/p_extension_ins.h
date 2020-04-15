@@ -356,7 +356,7 @@
 {"srl32"        , 64, {"P",0}, "d,s,t", MATCH_SRL32    , MASK_SRL32     , match_opcode, 0},
 {"srl32.u"      , 64, {"P",0}, "d,s,t", MATCH_SRL32_U  , MASK_SRL32_U   , match_opcode, 0},
 {"srli32"       , 64, {"P",0}, "d,s,i5", MATCH_SRLI32   , MASK_SRLI32    , match_opcode, 0},
-{"srli32u"      , 64, {"P",0}, "d,s,i5", MATCH_SRLI32U  , MASK_SRLI32U   , match_opcode, 0},
+{"srli32.u"     , 64, {"P",0}, "d,s,i5", MATCH_SRLI32_U , MASK_SRLI32_U  , match_opcode, 0},
 {"stas32"       , 64, {"P",0}, "d,s,t", MATCH_STAS32   , MASK_STAS32    , match_opcode, 0},
 {"stsa32"       , 64, {"P",0}, "d,s,t", MATCH_STSA32   , MASK_STSA32    , match_opcode, 0},
 {"sub32"        , 64, {"P",0}, "d,s,t", MATCH_SUB32    , MASK_SUB32     , match_opcode, 0},
