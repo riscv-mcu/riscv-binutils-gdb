@@ -348,6 +348,8 @@
 {"smdrs32"      , 64, {"P",0}, "d,s,t", MATCH_SMDRS32  , MASK_SMDRS32   , match_opcode, 0},
 {"smxds32"      , 64, {"P",0}, "d,s,t", MATCH_SMXDS32  , MASK_SMXDS32   , match_opcode, 0},
 {"smin32"       , 64, {"P",0}, "d,s,t", MATCH_SMIN32   , MASK_SMIN32    , match_opcode, 0},
+{"sra32"        , 64, {"P",0}, "d,s,t", MATCH_SRA32    , MASK_SRA32     , match_opcode, 0},
+{"sra32.u"      , 64, {"P",0}, "d,s,t", MATCH_SRA32_U  , MASK_SRA32_U   , match_opcode, 0},
 {"srai32"       , 64, {"P",0}, "d,s,i5", MATCH_SRAI32   , MASK_SRAI32    , match_opcode, 0},
 {"srai32.u"     , 64, {"P",0}, "d,s,i5", MATCH_SRAI32_U , MASK_SRAI32_U  , match_opcode, 0},
 {"sraiw.u"      , 64, {"P",0}, "d,s,i5", MATCH_SRAIW_U  , MASK_SRAIW_U   , match_opcode, 0},
