@@ -331,6 +331,9 @@ print_insn_args (const char *d, insn_t l, bfd_vma pc, disassemble_info *info)
           case '5':
               print (info->stream, "%ld", EXTRACT_OPERAND(IMM5, l));
               break;
+          case '6':
+              print (info->stream, "%ld", EXTRACT_OPERAND(IMM6, l));
+              break;
           case 'c':
               print (info->stream, "%s", riscv_gpr_names[EXTRACT_OPERAND(RC, l)]);
               break;

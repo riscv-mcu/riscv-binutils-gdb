@@ -407,11 +407,11 @@
 #define MATCH_SRA_U 0x2400107f
 #define MASK_SRA_U  0xfe00707f
 #define MATCH_SRAI_U 0xd400107f
-#define MASK_SRAI_U  0xfe00707f
+#define MASK_SRAI_U  0xfc00707f
 #define MATCH_BITREV 0xe600007f
 #define MASK_BITREV  0xfe00707f
 #define MATCH_BITREVI 0xe800007f
-#define MASK_BITREVI  0xfe00707f
+#define MASK_BITREVI  0xfc00707f
 #define MATCH_WEXT 0xce00007f
 #define MASK_WEXT  0xfe00707f
 #define MATCH_WEXTI 0xde00007f

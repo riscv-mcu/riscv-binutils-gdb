@@ -668,6 +668,7 @@ validate_riscv_insn (const struct riscv_opcode *opc, int length)
             case '3': USE_BITS (OP_MASK_IMM3, OP_SH_IMM3); break;
             case '4': USE_BITS (OP_MASK_IMM4, OP_SH_IMM4); break;
             case '5': USE_BITS (OP_MASK_IMM5, OP_SH_IMM5); break;
+            case '6': USE_BITS (OP_MASK_IMM6, OP_SH_IMM6); break;
             case 'c': USE_BITS (OP_MASK_RC, OP_SH_RC); break;
             default:
                as_bad (_("internal: bad RISC-V opcode"
@@ -2122,6 +2123,19 @@ jump:
                 INSERT_OPERAND (IMM5, *ip, imm_expr->X_add_number);
                 //printf("i5 number: %d", imm_expr->X_add_number);
                 //printf("i5 opcode: %x\n", ip->insn_opcode);
+                s = expr_end;
+                imm_expr->X_op = O_absent;
+                continue;
+            case '6': 
+                //printf("enter i6");
+                my_getExpression(imm_expr, s);
+                if (((unsigned long) imm_expr->X_add_number) > 63) {
+                    as_bad (_("Improper i immediate (%lu)"),(unsigned long) imm_expr->X_add_number);
+                    break;
+                }
+                INSERT_OPERAND (IMM6, *ip, imm_expr->X_add_number);
+                //printf("i6 number: %d", imm_expr->X_add_number);
+                //printf("i6 opcode: %x\n", ip->insn_opcode);
                 s = expr_end;
                 imm_expr->X_op = O_absent;
                 continue;
