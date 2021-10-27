@@ -146,11 +146,13 @@ static const struct riscv_ext_version ext_version_table[] =
 
   {"zfh",   ISA_SPEC_CLASS_DRAFT, 0, 1},
 
+  {"b",   ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zba",   ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbb",   ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbc",   ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbs",   ISA_SPEC_CLASS_DRAFT, 1, 0},
 
+  {"k",   ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbkb",  ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbkc",  ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zbkx",  ISA_SPEC_CLASS_DRAFT, 1, 0},
@@ -162,6 +164,7 @@ static const struct riscv_ext_version ext_version_table[] =
   {"zksh",  ISA_SPEC_CLASS_DRAFT, 1, 0},
   {"zkt",   ISA_SPEC_CLASS_DRAFT, 1, 0},
 
+  {"p",   ISA_SPEC_CLASS_DRAFT, 0, 94},
   {"zpn",   ISA_SPEC_CLASS_DRAFT, 0, 94},
   {"zprv",  ISA_SPEC_CLASS_DRAFT, 0, 94},
   {"zpsf",  ISA_SPEC_CLASS_DRAFT, 0, 94},
@@ -372,39 +375,39 @@ riscv_multi_subset_supports (enum riscv_insn_class insn_class)
       return riscv_subset_supports ("zihintpause");
 
     case INSN_CLASS_ZBB:
-      return riscv_subset_supports ("zbb");
+      return riscv_subset_supports ("zbb") || riscv_subset_supports ("b");
     case INSN_CLASS_ZBA:
-      return riscv_subset_supports ("zba");
+      return riscv_subset_supports ("zba") || riscv_subset_supports ("b");
     case INSN_CLASS_ZBC:
-      return riscv_subset_supports ("zbc");
+      return riscv_subset_supports ("zbc") || riscv_subset_supports ("b");
     case INSN_CLASS_ZBS:
-      return riscv_subset_supports ("zbs");
+      return riscv_subset_supports ("zbs") || riscv_subset_supports ("b");
 
     case INSN_CLASS_ZBB_OR_ZBKB:
-      return riscv_subset_supports ("zbb") || riscv_subset_supports ("zbkb");
+      return riscv_subset_supports ("zbb") || riscv_subset_supports ("zbkb") || riscv_subset_supports ("b") || riscv_subset_supports ("k");
     case INSN_CLASS_ZBC_OR_ZBKC:
-      return riscv_subset_supports ("zbc") || riscv_subset_supports ("zbkc");
+      return riscv_subset_supports ("zbc") || riscv_subset_supports ("zbkc") || riscv_subset_supports ("b") || riscv_subset_supports ("k");
     case INSN_CLASS_ZBKX:
-      return riscv_subset_supports ("zbkx");
+      return riscv_subset_supports ("zbkx") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKNE:
-      return riscv_subset_supports ("zkne");
+      return riscv_subset_supports ("zkne") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKND:
-      return riscv_subset_supports ("zknd");
+      return riscv_subset_supports ("zknd") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKNH:
-      return riscv_subset_supports ("zknh");
+      return riscv_subset_supports ("zknh") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKR:
-      return riscv_subset_supports ("zkr");
+      return riscv_subset_supports ("zkr") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKSED:
-      return riscv_subset_supports ("zksed");
+      return riscv_subset_supports ("zksed") || riscv_subset_supports ("k");
     case INSN_CLASS_ZKSH:
-      return riscv_subset_supports ("zksh");
+      return riscv_subset_supports ("zksh") || riscv_subset_supports ("k");
 
     case INSN_CLASS_ZPN:
-      return riscv_subset_supports ("zpn");
+      return riscv_subset_supports ("zpn") || riscv_subset_supports ("p");
     case INSN_CLASS_ZPRV:
-      return riscv_subset_supports ("zprv");
+      return riscv_subset_supports ("zprv")|| riscv_subset_supports ("p");
     case INSN_CLASS_ZPSF:
-      return riscv_subset_supports ("zpsf");
+      return riscv_subset_supports ("zpsf")|| riscv_subset_supports ("p");
 
     case INSN_CLASS_V: 
       return riscv_subset_supports ("v");

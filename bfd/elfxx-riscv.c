@@ -1160,7 +1160,10 @@ riscv_ext_dont_care_version (const char *subset)
 {
   if (strcmp (subset, "g") == 0
       || strcmp (subset, "zicsr") == 0
-      || strcmp (subset, "zifencei") == 0)
+      || strcmp (subset, "zifencei") == 0
+	  || strcmp (subset, "c") == 0
+	  || strcmp (subset, "b") == 0
+	  || strcmp (subset, "k") == 0)
     return TRUE;
   return FALSE;
 }
@@ -1598,9 +1601,9 @@ riscv_parse_prefixed_ext (riscv_parse_subset_t *rps,
 
 static const char * const riscv_std_z_ext_strtab[] =
 {
-  "zicsr", "zifencei", "zihintpause", "zba", "zbb", "zbc", "zbkb", "zbkc",
-  "zbkx", "zbs", "zfh", "zkn", "zknd", "zkne", "zknh", "zkr", "zks", 
-  "zksed", "zksh", "zkt", "zpn", "zprv", "zpsf", "zvamo", "zvqmac", "zvlsseg",
+  "zicsr", "zifencei", "zihintpause", "zba", "zbb", "zbc", "zbkb", "zbkc","b",
+  "zbkx", "zbs", "zfh", "k", "zkn", "zknd", "zkne", "zknh", "zkr", "zks", 
+  "zksed", "zksh", "zkt", "zpn", "zprv", "zpsf", "p", "zvamo", "zvqmac", "zvlsseg",
   NULL
 };
 
