@@ -1776,6 +1776,8 @@ const struct riscv_opcode riscv_opcodes[] =
 {"expd86"       , 0, INSN_CLASS_ZPSF, "d,s", MATCH_EXPD86   , MASK_EXPD86    , match_opcode, 0},
 {"expd87"       , 0, INSN_CLASS_ZPSF, "d,s", MATCH_EXPD87   , MASK_EXPD87    , match_opcode, 0},
 //N2
+{"dkhmx8"        , 0, INSN_CLASS_ZPSF, "d,s,t", MATCH_DKHMX8    , MASK_DKHMX8     , match_opcode, 0},
+{"dkhmx16"       , 0, INSN_CLASS_ZPSF, "d,s,t", MATCH_DKHMX16    , MASK_DKHMX16   , match_opcode, 0},
 {"dsmmul"        , 0, INSN_CLASS_ZPSF, "d,s,t", MATCH_DSMMUL    , MASK_DSMMUL     , match_opcode, 0},
 {"dsmmul.u"        , 0, INSN_CLASS_ZPSF, "d,s,t", MATCH_DSMMULU    , MASK_DSMMULU     , match_opcode, 0},
 {"dkwmmul"        , 0, INSN_CLASS_ZPSF, "d,s,t", MATCH_DKWMMUL    , MASK_DKWMMUL     , match_opcode, 0},

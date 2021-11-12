@@ -39,6 +39,8 @@ static inline unsigned int riscv_insn_length (insn_t insn)
     return 8;
   if ((insn & 0x7f) == 0x7f) /* 80-bit extensions. used by dsp, reserved 32bit */
     return 4;
+  if ((insn & 0x7f) == 0x7b) /* 80-bit extensions. used by dsp, reserved 32bit */
+    return 4;
   /* Longer instructions not supported at the moment.  */
   return 2;
 }
