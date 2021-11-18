@@ -1300,10 +1300,7 @@ riscv_parsing_subset_version (riscv_parse_subset_t *rps,
   if (major_p)
     *major_version = version;
   else
-  {
-	  *major_version = 0;
-	  *minor_version = 94;
-  }
+ 	*minor_version = version;
 
   /* We can not find any version in string.  */
   if (*major_version == 0 && *minor_version == 0)
@@ -1441,6 +1438,12 @@ riscv_parse_std_ext (riscv_parse_subset_t *rps,
       p = riscv_parsing_subset_version (rps, march, ++p,
 					&major_version,
 					&minor_version, TRUE);
+
+	  if(rps->get_default_version != NULL)
+	  {
+		rps->get_default_version(subset,&major_version,&minor_version);
+	  }
+
       riscv_parse_add_subset (rps, subset,
 			      major_version,
 			      minor_version, FALSE);
