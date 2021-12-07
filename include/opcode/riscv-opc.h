@@ -2012,7 +2012,7 @@
 #define MASK_DKMMACU   0xfe00707f
 #define MATCH_DKMMSB    0x1800007b
 #define MASK_DKMMSB     0xfe00707f
-#define MATCH_DKMMSBU   0x1a00707b
+#define MATCH_DKMMSBU   0x1a00007b
 #define MASK_DKMMSBU    0xfe00707f
 #define MATCH_DKMADA    0x1c00007b
 #define MASK_DKMADA     0xfe00707f
