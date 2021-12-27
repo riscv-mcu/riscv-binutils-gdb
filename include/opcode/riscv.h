@@ -429,7 +429,6 @@ enum riscv_insn_class
   INSN_CLASS_F,
   INSN_CLASS_D,
   INSN_CLASS_Q,
-  INSN_CLASS_V,
   INSN_CLASS_F_AND_C,
   INSN_CLASS_F_AND_ZFH,
   INSN_CLASS_D_AND_C,
@@ -457,6 +456,8 @@ enum riscv_insn_class
   INSN_CLASS_ZPN,
   INSN_CLASS_ZPSF,
   INSN_CLASS_ZPRV,
+  INSN_CLASS_V,
+  INSN_CLASS_ZVEF,
 };
 
 /* This structure holds information for a particular instruction.  */
@@ -518,6 +519,8 @@ struct riscv_opcode
 #define INSN_JSR		0x00000006
 /* Instruction is a data reference.  */
 #define INSN_DREF		0x00000008
+/* Instruction is allowed when eew >= 64.  */
+#define INSN_V_EEW64		0x10000000
 
 /* We have 5 data reference sizes, which we can encode in 3 bits.  */
 #define INSN_DATA_SIZE		0x00000070

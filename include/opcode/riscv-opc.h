@@ -2243,17 +2243,8 @@
 #define MATCH_URSUB32 0x2200207f
 #define MASK_URSUB32  0xfe00707f
 #endif
-/* RVV */
-/* Version 1.0-draft-20210130.  */
 
-/* Temporary configuration-setting encoding info
-`-` means zimm
-31 30 zimm  RS2   RS1/uimm funct3 RD    opcode
-1  0  00000 xxxxx xxxxx    111    xxxxx 1010111 vsetvl
-1  1  ----- ----- xxxxx    111    xxxxx 1010111 vsetivli
-0  -  ----- ----- xxxxx    111    xxxxx 1010111 vsetvli
-*/
-
+//RVV
 #define MATCH_VSETVL   0x80007057
 #define MASK_VSETVL    0xfe00707f
 #define MATCH_VSETIVLI 0xc0007057
@@ -2261,73 +2252,10 @@
 #define MATCH_VSETVLI  0x00007057
 #define MASK_VSETVLI   0x8000707f
 
-/* Temporary Load/store encoding info
-MOP load
-00 unit-stride		LE<EEW>, VLE<EEW>FF, VL<nf>RE<EEW> (nf = 1, 2, 4, 8)
-01 indexed-unordered	VLUXEI<EEW>
-10 strided		VLSE<EEW>
-11 indexed-ordered	VLOXEI<EEW>
-MOP store
-00 unit-stride		VSE<EEW>, VS<nf>R (nf = 1, 2, 4, 8)
-01 indexed-unordered	VSUXEI<EEW>
-10 strided		VSSE<EEW>
-11 indexed-ordered	VSOXEI<EEW>
-VM 0 masked
-VM 1 unmasked
-LUMOP
-00000 unit-stride load
-01000 unit-stride, whole registers load
-01011 unit-stride, mask load, EEW = 1
-10000 unit-stride first-fault
-xxxxx other encodings reserved, x != 0
-SUMOP
-00000 unit-stride store
-01000 unit-stride, whole registers store
-01011 unit-stride, mask store, EEW = 1
-0xxxx other encodings reserved, x != 0
-`-` means EEW =
-MEW WIDTH
-x   001   FLH/FSH
-x   010   FLW/FSW
-x   011   FLD/FSW
-x   100   FLQ/FSQ
-0   000   VLxE8/VSxE8, VLxEI8/VSxEI8, VL<nf>RE8, VS<nf>R
-0   101   VLxE16/VSxE16, VLxEI16/VSxEI16, VL<nf>RE16
-0   110   VLxE32/VSxE32, VLxEI32/VSxEI32, VL<nf>RE32
-0   111   VLxE64/VSxE64, VLxEI64/VSxEI64, VL<nf>RE64
-1   000   Reserved (VLxE128/VSxE128, VL<nf>RE128)
-1   101   Reserved (VLxE256/VSxE256, VL<nf>RE256)
-1   110   Reserved (VLxE512/VSxE512, VL<nf>RE512)
-1   111   Reserved (VLxE1024/VSxE1024, VL<nf>RE1024)
-NF  MEW MOP VM LUMOP/RS2 RS1   WIDTH VD    opcode
-000 -   00  x  00000     xxxxx ---   xxxxx 0000111 VLE<EEW>
-000 -   00  x  00000     xxxxx ---   xxxxx 0100111 VSE<EEW>
-000 -   00  1  01011     xxxxx ---   xxxxx 0000111 VLE, EEW = 1
-000 -   00  1  01011     xxxxx ---   xxxxx 0100111 VSE, EEW = 1
-000 -   10  x  xxxxx     xxxxx ---   xxxxx 0000111 VLSE<EEW>
-000 -   10  x  xxxxx     xxxxx ---   xxxxx 0100111 VSSE<EEW>
-000 0   11  x  xxxxx     xxxxx ---   xxxxx 0000111 VLOXE<EEW>I
-000 0   11  x  xxxxx     xxxxx ---   xxxxx 0100111 VSOXE<EEW>I
-000 0   01  x  xxxxx     xxxxx ---   xxxxx 0000111 VLUXE<EEW>I
-000 0   01  x  xxxxx     xxxxx ---   xxxxx 0100111 VSUXE<EEW>I
-000 -   00  x  10000     xxxxx ---   xxxxx 0000111 VLE<EEW>FF
-xxx -   00  1  01000     xxxxx ---   xxxxx 0000111 VL<nf>RE<EEW>, nf = 1,2,4,8
-xxx 0   00  1  01000     xxxxx 000   xxxxx 0100111 VS<nf>R, nf = 1,2,4,8
-xxx -   00  x  00000     xxxxx ---   xxxxx 0000111 VLSEG<nf>E<EEW>
-xxx -   00  x  00000     xxxxx ---   xxxxx 0100111 VSSEG<nf>E<EEW>
-xxx -   10  x  00000     xxxxx ---   xxxxx 0000111 VLSSEG<nf>E<EEW>
-xxx -   10  x  00000     xxxxx ---   xxxxx 0100111 VSSSEG<nf>E<EEW>
-xxx -   11  x  00000     xxxxx ---   xxxxx 0000111 VLOXSEG<nf>E<EEW>I
-xxx -   11  x  00000     xxxxx ---   xxxxx 0100111 VSOXSEG<nf>E<EEW>I
-xxx -   01  x  00000     xxxxx ---   xxxxx 0000111 VLUXSEG<nf>E<EEW>I
-xxx -   01  x  00000     xxxxx ---   xxxxx 0100111 VSUXSEG<nf>E<EEW>I
-xxx -   00  x  10000     xxxxx ---   xxxxx 0000111 VLSEG<nf>E<EEW>FF
-*/
-
-#define MATCH_VLE1V    0x02b00007
-#define MASK_VLE1V     0xfff0707f
-#define MATCH_VSE1V    0x02b00027
-#define MASK_VSE1V     0xfff0707f
+#define MATCH_VLMV     0x02b00007
+#define MASK_VLMV      0xfff0707f
+#define MATCH_VSMV     0x02b00027
+#define MASK_VSMV      0xfff0707f
 
 #define MATCH_VLE8V    0x00000007
 #define MASK_VLE8V     0xfdf0707f
@@ -3595,28 +3523,28 @@ xxx -   00  x  10000     xxxxx ---   xxxxx 0000111 VLSEG<nf>E<EEW>FF
 
 #define MATCH_VFWREDOSUMVS 0xcc001057
 #define MASK_VFWREDOSUMVS  0xfc00707f
-#define MATCH_VFWREDSUMVS  0xc4001057
-#define MASK_VFWREDSUMVS   0xfc00707f
+#define MATCH_VFWREDUSUMVS  0xc4001057
+#define MASK_VFWREDUSUMVS   0xfc00707f
 
 #define MATCH_VMANDMM    0x66002057
 #define MASK_VMANDMM     0xfe00707f
 #define MATCH_VMNANDMM   0x76002057
 #define MASK_VMNANDMM    0xfe00707f
-#define MATCH_VMANDNOTMM 0x62002057
-#define MASK_VMANDNOTMM  0xfe00707f
+#define MATCH_VMANDNMM   0x62002057
+#define MASK_VMANDNMM    0xfe00707f
 #define MATCH_VMXORMM    0x6e002057
 #define MASK_VMXORMM     0xfe00707f
 #define MATCH_VMORMM     0x6a002057
 #define MASK_VMORMM      0xfe00707f
 #define MATCH_VMNORMM    0x7a002057
 #define MASK_VMNORMM     0xfe00707f
-#define MATCH_VMORNOTMM  0x72002057
-#define MASK_VMORNOTMM   0xfe00707f
+#define MATCH_VMORNMM    0x72002057
+#define MASK_VMORNMM     0xfe00707f
 #define MATCH_VMXNORMM   0x7e002057
 #define MASK_VMXNORMM    0xfe00707f
 
-#define MATCH_VPOPCM   0x40082057
-#define MASK_VPOPCM    0xfc0ff07f
+#define MATCH_VCPOPM   0x40082057
+#define MASK_VCPOPM    0xfc0ff07f
 #define MATCH_VFIRSTM  0x4008a057
 #define MASK_VFIRSTM   0xfc0ff07f
 
@@ -4715,7 +4643,7 @@ DECLARE_CSR(mdevm, NUCLEI_MDEVM, CSR_CLASS_DEBUG, PRIV_SPEC_CLASS_NONE, PRIV_SPE
 DECLARE_CSR(mnocb, NUCLEI_MNOCB, CSR_CLASS_DEBUG, PRIV_SPEC_CLASS_NONE, PRIV_SPEC_CLASS_NONE)
 DECLARE_CSR(mnocm, NUCLEI_MNOCM, CSR_CLASS_DEBUG, PRIV_SPEC_CLASS_NONE, PRIV_SPEC_CLASS_NONE)
 
-#endif /* DECLARE_CSR.  */
+#endif /* DECLARE_CSR */
 #ifdef DECLARE_CSR_ALIAS
 DECLARE_CSR_ALIAS(ubadaddr, CSR_UTVAL, CSR_CLASS_I, PRIV_SPEC_CLASS_1P9P1, PRIV_SPEC_CLASS_1P10)
 DECLARE_CSR_ALIAS(sbadaddr, CSR_STVAL, CSR_CLASS_I, PRIV_SPEC_CLASS_1P9P1, PRIV_SPEC_CLASS_1P10)
