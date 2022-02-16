@@ -2588,6 +2588,13 @@ const struct riscv_opcode riscv_opcodes[] =
 {"vmv2r.v",    0, INSN_CLASS_V, "Vd,Vt", MATCH_VMV2RV, MASK_VMV2RV, match_vmv_nf_rv, 0},
 {"vmv4r.v",    0, INSN_CLASS_V, "Vd,Vt", MATCH_VMV4RV, MASK_VMV4RV, match_vmv_nf_rv, 0},
 {"vmv8r.v",    0, INSN_CLASS_V, "Vd,Vt", MATCH_VMV8RV, MASK_VMV8RV, match_vmv_nf_rv, 0},
+
+//VPU
+{"sfvqmaccu.vv",  0, INSN_CLASS_V,  "Vd,Vt,VsVm", MATCH_SFVQMACCUVV, MASK_SFVQMACCUVV, match_vd_neq_vm, 0 },
+{"sfvqmacc.vv",  0, INSN_CLASS_V,  "Vd,Vt,VsVm", MATCH_SFVQMACC, MASK_SFVQMACC, match_vd_neq_vm, 0 },
+{"sfvqmaccus.vv",  0, INSN_CLASS_V,  "Vd,Vt,VsVm", MATCH_SFVQMACCUS, MASK_SFVQMACCUS, match_vd_neq_vm, 0 },
+{"sfvqmaccsu.vv",  0, INSN_CLASS_V,  "Vd,Vt,VsVm", MATCH_SFVQMACCSU, MASK_SFVQMACCSU, match_vd_neq_vm, 0 },
+
 /* END RVV */
 
 /* Terminate the list.  */
