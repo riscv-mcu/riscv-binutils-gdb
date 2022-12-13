@@ -1579,7 +1579,7 @@ riscv_parse_prefixed_ext (riscv_parse_subset_t *rps,
 
 static const char * const riscv_std_z_ext_strtab[] =
 {
-  "zicsr", "zifencei", "zihintpause", "zba", "zbb", "zbc", "zbkb", "zbkc","b",
+  "zicbom","zicbop","zicboz","zicsr", "zifencei", "zihintpause", "zba", "zbb", "zbc", "zbkb", "zbkc","b",
   "zbkx", "zbs", "zfh", "k", "zkn", "zknd", "zkne", "zknh", "zkr", "zks", 
   "zksed", "zksh", "zkt", "zpn", "zprv", "zpsf", "p", "zvamo", "zvqmac", "zvlsseg",
   NULL

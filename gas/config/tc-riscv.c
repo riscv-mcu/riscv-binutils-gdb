@@ -344,6 +344,9 @@ riscv_multi_subset_supports (enum riscv_insn_class insn_class)
   switch (insn_class)
     {
     case INSN_CLASS_I: return riscv_subset_supports ("i");
+    case INSN_CLASS_ZICBOM: return riscv_subset_supports ("i");
+    case INSN_CLASS_ZICBOP: return riscv_subset_supports ("i");
+    case INSN_CLASS_ZICBOZ: return riscv_subset_supports ("i");
     case INSN_CLASS_C: return riscv_subset_supports ("c");
     case INSN_CLASS_A: return riscv_subset_supports ("a");
     case INSN_CLASS_M: return riscv_subset_supports ("m");
@@ -1210,6 +1213,7 @@ validate_riscv_insn (const struct riscv_opcode *opc, int length)
       case 'a': used_bits |= ENCODE_JTYPE_IMM (-1U); break;
       case 'p': used_bits |= ENCODE_BTYPE_IMM (-1U); break;
       case 'q': used_bits |= ENCODE_STYPE_IMM (-1U); break;
+      case 'f': /* Fall through.  */
       case 'u': used_bits |= ENCODE_UTYPE_IMM (-1U); break;
       case 'z': break; /* Zero immediate.  */
       case '[': break; /* Unused operand.  */
@@ -3280,6 +3284,24 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
 	      s = expr_end;
 	      imm_expr->X_op = O_absent;
 	      continue;
+        
+      case 'f': /* Prefetch offset, pseudo S-type but lower 5-bits zero.  */
+        if (riscv_handle_implicit_zero_offset (imm_expr, s))
+          continue;
+        my_getExpression (imm_expr, s);
+        check_absolute_expr (ip, imm_expr, FALSE);
+        if (((unsigned) (imm_expr->X_add_number) & 0x1fU)
+            || imm_expr->X_add_number >= (signed) RISCV_IMM_REACH / 2
+            || imm_expr->X_add_number < -(signed) RISCV_IMM_REACH / 2)
+          as_bad (_("improper prefetch offset (%ld)"),
+                  (long) imm_expr->X_add_number);
+        ip->insn_opcode |=
+          ENCODE_STYPE_IMM ((unsigned) (imm_expr->X_add_number) &
+                            ~ 0x1fU);
+        imm_expr->X_op = O_absent;
+        s = expr_end;
+        continue;
+
 
       case 'V': /* RVV */
 	      switch (*++args)
