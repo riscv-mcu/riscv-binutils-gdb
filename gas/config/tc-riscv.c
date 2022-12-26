@@ -347,6 +347,7 @@ riscv_multi_subset_supports (enum riscv_insn_class insn_class)
     case INSN_CLASS_ZICBOM: return riscv_subset_supports ("i");
     case INSN_CLASS_ZICBOP: return riscv_subset_supports ("i");
     case INSN_CLASS_ZICBOZ: return riscv_subset_supports ("i");
+    case INSN_CLASS_SVINVAL: return riscv_subset_supports ("i");
     case INSN_CLASS_C: return riscv_subset_supports ("c");
     case INSN_CLASS_A: return riscv_subset_supports ("a");
     case INSN_CLASS_M: return riscv_subset_supports ("m");
