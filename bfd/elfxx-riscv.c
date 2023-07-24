@@ -2515,17 +2515,17 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
     case INSN_CLASS_ZBC_OR_ZBKC:
       return (riscv_subset_supports (rps, "zbc") || riscv_subset_supports (rps, "zbkc") || riscv_subset_supports (rps, "b") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKND:
-      return (riscv_subset_supports (rps, "zknd") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zknd") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKNE:
-      return (riscv_subset_supports (rps, "zkne") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zkne") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKNH:
-      return (riscv_subset_supports (rps, "zknh") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zknh") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKND_OR_ZKNE:
-      return (riscv_subset_supports (rps, "zknd") || riscv_subset_supports (rps, "zkne") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zknd") || riscv_subset_supports (rps, "zkne") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKSED:
-      return (riscv_subset_supports (rps, "zksed") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zksed") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
     case INSN_CLASS_ZKSH:
-      return (riscv_subset_supports (rps, "zksh") || riscv_subset_supports (rps, "k"));
+      return (riscv_subset_supports (rps, "zksh") || riscv_subset_supports (rps, "zk") || riscv_subset_supports (rps, "k"));
 
     case INSN_CLASS_ZPN:
       return (riscv_subset_supports (rps, "zpn") || riscv_subset_supports (rps, "p")
