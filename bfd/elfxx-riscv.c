@@ -1193,6 +1193,15 @@ check_implicit_for_i (riscv_subset_t *subset)
 	      && subset->minor_version < 1));
 }
 
+/* Add the IMPLICIT only when the version of SUBSET less than 2.0.  */
+
+static bool
+check_implicit_for_e (const char *implicit ATTRIBUTE_UNUSED,
+		      riscv_subset_t *subset)
+{
+  return (subset->major_version < 2);
+}
+
 /* Record all implicit information for the subsets.  */
 struct riscv_implicit_subset
 {
@@ -1205,7 +1214,7 @@ struct riscv_implicit_subset
 static struct riscv_implicit_subset riscv_implicit_subsets[] =
 {
   {"g", "+i,+m,+a,+f,+d,+zicsr,+zifencei", check_implicit_always},
-  {"e", "+i", check_implicit_always},
+  {"e", "+i,+zicsr", check_implicit_always},
   {"i", "+zicsr,+zifencei", check_implicit_for_i},
   {"zicntr", "+zicsr", check_implicit_always},
   {"zihpm", "+zicsr", check_implicit_always},
