@@ -36,6 +36,9 @@
 
 #include <stdint.h>
 
+int md_push_pop_flag = 0;
+int md_flag_idx = 0;
+struct riscv_opcode last_insn_mo;
 /* Information about an instruction, including its format, operands
    and fixups.  */
 struct riscv_cl_insn
@@ -3486,6 +3489,171 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
   return error;
 }
 
+static
+char* trim_left(char *str)
+{
+    int start = 0;
+    while (str[start] != '\0' && (str[start] == ' ' || str[start] == '\t' || str[start] == '\n')) {
+        start++;
+    }
+
+    int outputLength = strlen(str) - start + 1;
+
+    char *output = (char *)malloc(outputLength);
+
+    if (output) {
+        strcpy(output, str + start);
+    }
+
+    return output;
+}
+
+void
+riscv_make_nops_append (char *buf, bfd_vma bytes)
+{
+  bfd_vma i = 0;
+
+  /* RISC-V instructions cannot begin or end on odd addresses, so this case
+     means we are not within a valid instruction sequence.  It is thus safe
+     to use a zero byte, even though that is not a valid instruction.  */
+  if (bytes % 2 == 1)
+    buf[i++] = 0;
+
+  /* Use at most one 2-byte NOP.  */
+  if ((bytes - i) % 4 == 2)
+    {
+      number_to_chars_littleendian (buf + i, RVC_NOP, 2);
+      i += 2;
+    }
+
+  /* Fill the remainder with 4-byte NOPs.  */
+  for ( ; i < bytes; i += 4)
+    number_to_chars_littleendian (buf + i, RISCV_NOP, 4);
+}
+
+bfd_boolean
+riscv_insn_append_nop(int n)
+{
+    bfd_vma bytes = (bfd_vma) 1 << n;
+    bfd_vma insn_alignment = riscv_opts.rvc ? 2 : 4;
+    bfd_vma worst_case_bytes = bytes - insn_alignment;
+    worst_case_bytes = insn_alignment;
+    char *nops;
+    expressionS ex;
+
+    nops = frag_more (worst_case_bytes);
+
+    ex.X_op = O_constant;
+    ex.X_add_number = worst_case_bytes;
+
+    riscv_make_nops_append (nops, worst_case_bytes);
+
+    return TRUE;
+}
+
+bfd_boolean 
+insn_is_sw(struct riscv_cl_insn *insn)
+{
+    bfd_boolean ret = FALSE;
+    if(insn->insn_mo->match == MATCH_SB ||
+        insn->insn_mo->match == MATCH_SH  ||
+        insn->insn_mo->match == MATCH_C_SWSP ||
+        insn->insn_mo->match == MATCH_C_SW ||
+        insn->insn_mo->match == MATCH_SW ||
+        insn->insn_mo->match == MATCH_C_SDSP ||
+        insn->insn_mo->match == MATCH_C_SD ||
+        insn->insn_mo->match == MATCH_SD ||
+        insn->insn_mo->match == MATCH_FSH ||
+        insn->insn_mo->match == MATCH_C_FSWSP ||
+        insn->insn_mo->match == MATCH_C_FSW ||
+        insn->insn_mo->match == MATCH_FSW ||
+        insn->insn_mo->match == MATCH_C_FSDSP ||
+        insn->insn_mo->match == MATCH_C_FSD ||
+        insn->insn_mo->match == MATCH_FSD ||
+        insn->insn_mo->match == MATCH_FSQ
+        )
+      {
+          ret = TRUE;
+      }
+      return ret;
+}
+
+uint8_t next_insn_nop_flag = 0;
+static
+void riscv_append_insn (struct riscv_cl_insn *insn, expressionS *imm_expr,
+  bfd_reloc_code_real_type imm_reloc)
+{
+  char *input_char = (input_line_pointer + 1);
+  int mask = insn->insn_mo->mask;
+  int nop_append_flag = 0;
+  
+  if(md_push_pop_flag == 0)
+  {
+    if(next_insn_nop_flag == 1)
+    {
+        if((insn->insn_mo->pinfo & INSN_TYPE) == INSN_DREF)
+        {
+          if(insn_is_sw(insn))
+          {
+            riscv_insn_append_nop(2);
+            nop_append_flag = 1;
+          }
+        }
+        next_insn_nop_flag = 0;
+    }
+
+    char *next_char_test = trim_left(input_char);
+    char *p = strtok(next_char_test, " ");
+    if(p != NULL)
+    {
+      if(strchr(p,':') != NULL || strstr(p,".type") != NULL)
+      {
+        next_insn_nop_flag = 1;
+      }
+    }
+
+    if(last_insn_mo.pinfo != NULL)
+    {
+      switch (last_insn_mo.pinfo & INSN_TYPE)
+        {
+        case INSN_BRANCH:
+          break;
+        case INSN_CONDBRANCH:
+          if((insn->insn_mo->pinfo & INSN_TYPE) == INSN_DREF || insn->insn_mo->match == MATCH_LUI || insn->insn_mo->match == MATCH_C_LUI)
+          {
+              if(nop_append_flag == 0)
+              {
+                  if(insn_is_sw(insn))
+                  {
+                    riscv_insn_append_nop(2);
+                  }
+                  else if(insn->insn_mo->match == MATCH_LUI || insn->insn_mo->match == MATCH_C_LUI)
+                  {
+                    riscv_insn_append_nop(2);
+                  }
+              }
+            }
+          break;
+        case INSN_JSR:
+          break;
+        case INSN_DREF:
+          break;
+        default:
+          break;
+        }
+    }
+    last_insn_mo.pinfo = insn->insn_mo->pinfo;
+  }
+  
+  if (insn->insn_mo->pinfo == INSN_MACRO)
+  {
+      macro (insn, imm_expr, &imm_reloc);
+      return;
+  }
+
+  append_insn (insn, imm_expr, imm_reloc);
+}
+
 void
 md_assemble (char *str)
 {
@@ -3512,10 +3680,7 @@ md_assemble (char *str)
       return;
     }
 
-  if (insn.insn_mo->pinfo == INSN_MACRO)
-    macro (&insn, &imm_expr, &imm_reloc);
-  else
-    append_insn (&insn, &imm_expr, imm_reloc);
+  riscv_append_insn (&insn, &imm_expr, imm_reloc);
 }
 
 const char *
@@ -4063,6 +4228,7 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
+      md_push_pop_flag = md_push_pop_flag + 1;
       s = (struct riscv_option_stack *) xmalloc (sizeof *s);
       s->next = riscv_opts_stack;
       s->options = riscv_opts;
@@ -4072,9 +4238,13 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
+      md_push_pop_flag = md_push_pop_flag - 1;
       s = riscv_opts_stack;
       if (s == NULL)
-	as_bad (_(".option pop with no .option push"));
+      {
+        md_push_pop_flag = 0;
+        as_bad (_(".option pop with no .option push"));
+      }
       else
 	{
 	  riscv_opts = s->options;
