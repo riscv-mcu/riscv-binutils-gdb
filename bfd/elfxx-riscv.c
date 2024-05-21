@@ -1259,6 +1259,7 @@ static struct riscv_implicit_subset riscv_implicit_subsets[] =
   {"zcmp", "+zca", check_implicit_always},
   {"zcmop", "+zca", check_implicit_always},
   {"zcmt", "+zca,+zicsr",	check_implicit_always},
+  {"zclsd", "+zca,+zilsd", check_implicit_always},
 
   {"shcounterenw", "+h", check_implicit_always},
   {"shgatpa", "+h", check_implicit_always},
@@ -1475,6 +1476,8 @@ static struct riscv_supported_ext riscv_supported_std_z_ext[] =
   {"zpn",   ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zprv",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zpsf",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
+  {"zilsd",            ISA_SPEC_CLASS_DRAFT,   0, 10, 0 },
+  {"zclsd",            ISA_SPEC_CLASS_DRAFT,   0, 10, 0 },
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2172,6 +2175,15 @@ riscv_parse_check_conflicts (riscv_parse_subset_t *rps)
       no_conflict = false;
     }
 
+  if (riscv_lookup_subset (rps->subset_list, "zclsd", &subset)
+      && ((riscv_lookup_subset (rps->subset_list, "c", &subset)
+	   && riscv_lookup_subset (rps->subset_list, "f", &subset))
+	  || riscv_lookup_subset (rps->subset_list, "zcf", &subset)))
+    {
+      rps->error_handler
+	(_("`zclsd' is conflict with the `c+f'/ `zcf' extension"));
+      no_conflict = false;
+    }
   bool support_zve = false;
   bool support_zvl = false;
   riscv_subset_t *s = rps->subset_list->head;
@@ -2901,6 +2913,10 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports(rps, "xxlczgp") || riscv_subset_supports(rps, "xxlcz");
     case INSN_CLASS_XXLCZ_MAC:
       return riscv_subset_supports(rps, "xxlczmac") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_ZILSD:
+      return riscv_subset_supports(rps, "zilsd");
+    case INSN_CLASS_ZCLSD:
+      return riscv_subset_supports(rps, "zclsd");
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
@@ -3209,6 +3225,10 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xxldspn2x' or `xxldspn3x";
     case INSN_CLASS_XXLDSPN3X:
       return "xxldspn3x";
+    case INSN_CLASS_ZILSD:
+      return "zilsd";
+    case INSN_CLASS_ZCLSD:
+      return "zclsd";
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
