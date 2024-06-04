@@ -37,6 +37,10 @@ static inline unsigned int riscv_insn_length (insn_t insn)
     return 6;
   if ((insn & 0x7f) == 0x3f) /* 64-bit instructions.  */
     return 8;
+  if ((insn & 0x7f) == 0x7f) /* 80-bit extensions. used by dsp, reserved 32bit */
+    return 4;
+  if ((insn & 0x7f) == 0x7b) /* 80-bit extensions. used by dsp, reserved 32bit */
+    return 4;
   /* 80- ... 176-bit instructions.  */
   if ((insn & 0x7f) == 0x7f && (insn & 0x7000) != 0x7000)
     return 10 + ((insn >> 11) & 0xe);
@@ -59,6 +63,8 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 
 #define EXTRACT_ITYPE_IMM(x) \
   (RV_X(x, 20, 12) | (RV_IMM_SIGN(x) << 12))
+#define EXTRACT_ITYPE_IMM6L(x) \
+  (RV_X(x, 20, 6))
 #define EXTRACT_STYPE_IMM(x) \
   (RV_X(x, 7, 5) | (RV_X(x, 25, 7) << 5) | (RV_IMM_SIGN(x) << 12))
 #define EXTRACT_BTYPE_IMM(x) \
@@ -132,6 +138,15 @@ static inline unsigned int riscv_insn_length (insn_t insn)
   ((RV_X(x, 25, 1)) | (RV_X(x, 20, 5) << 1) | (RV_IMM_SIGN_N(x, 20, 5) << 5))
 #define EXTRACT_CV_SIMD_UIMM6(x) \
   ((RV_X(x, 25, 1)) | (RV_X(x, 20, 5) << 1))
+/* RVP */
+#define EXTRACT_PTYPE_IMM3U(x) \
+  (RV_X(x, 20, 3))
+#define EXTRACT_PTYPE_IMM4U(x) \
+  (RV_X(x, 20, 4))
+#define EXTRACT_PTYPE_IMM5U(x) \
+  (RV_X(x, 20, 5))
+#define EXTRACT_PTYPE_IMM6U(x) \
+  (RV_X(x, 20, 6))
 
 /* Xxlcz Specific */
 #define EXTRACT_I5TYPE_UIMM(x) \
@@ -301,10 +316,6 @@ static inline unsigned int riscv_insn_length (insn_t insn)
   ((RV_X(x, 6, 4) << 20) | (RV_X(x, 1, 5) << 7))
 #define ENCODE_XLCZ_BITREV_UIMM3(x) \
   (RV_X(x, 0, 2) << 25)
-#define ENCODE_XLCZ_DECBNEZ_IMM(x) \
-  (RV_X(x, 1, 10) << 15)
-#define ENCODE_XLCZ_DECBNEZ_SCALE(x) \
-  (RV_X(x, 0, 2) << 25)
 #define ENCODE_XLCZ_BMRK_IMM(x) \
   ((RV_X(x, 5, 6) << 25) | (RV_X(x, 1, 4) << 8) | (RV_X(x, 11, 1) << 7))
 #define ENCODE_XLCZ_C_IMM(x) \
@@ -314,6 +325,17 @@ static inline unsigned int riscv_insn_length (insn_t insn)
   ((RV_X(x, 1, 9) << 20))
 #define ENCODE_XL_ADDIBNE_SCALE(x) \
   (RV_X(x, 0, 2) << 29)
+/* RVP */
+#define ENCODE_PTYPE_IMM3U(x) \
+  (RV_X(x, 0, 3) << 20)
+#define ENCODE_PTYPE_IMM4U(x) \
+  (RV_X(x, 0, 4) << 20)
+#define ENCODE_PTYPE_IMM5U(x) \
+  (RV_X(x, 0, 5) << 20)
+#define ENCODE_PTYPE_IMM6U(x) \
+  (RV_X(x, 0, 6) << 20)
+#define ENCODE_ITYPE_IMM6L(x) \
+  (RV_X(x, 0, 6) << 20)
 
 #define VALID_ITYPE_IMM(x) (EXTRACT_ITYPE_IMM(ENCODE_ITYPE_IMM(x)) == (x))
 #define VALID_STYPE_IMM(x) (EXTRACT_STYPE_IMM(ENCODE_STYPE_IMM(x)) == (x))
@@ -346,6 +368,11 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define VALID_ZCB_BYTE_UIMM(x) (EXTRACT_ZCB_BYTE_UIMM(ENCODE_ZCB_BYTE_UIMM(x)) == (x))
 #define VALID_ZCB_HALFWORD_UIMM(x) (EXTRACT_ZCB_HALFWORD_UIMM(ENCODE_ZCB_HALFWORD_UIMM(x)) == (x))
 #define VALID_ZCMP_SPIMM(x) (EXTRACT_ZCMP_SPIMM(ENCODE_ZCMP_SPIMM(x)) == (x))
+/* RVP */
+#define VALID_PTYPE_IMM3U(x) (EXTRACT_PTYPE_IMM3U(ENCODE_PTYPE_IMM3U(x)) == (x))
+#define VALID_PTYPE_IMM4U(x) (EXTRACT_PTYPE_IMM4U(ENCODE_PTYPE_IMM4U(x)) == (x))
+#define VALID_PTYPE_IMM5U(x) (EXTRACT_PTYPE_IMM5U(ENCODE_PTYPE_IMM5U(x)) == (x))
+#define VALID_PTYPE_IMM6U(x) (EXTRACT_PTYPE_IMM6U(ENCODE_PTYPE_IMM6U(x)) == (x))
 
 #define RISCV_RTYPE(insn, rd, rs1, rs2) \
   ((MATCH_ ## insn) | ((rd) << OP_SH_RD) | ((rs1) << OP_SH_RS1) | ((rs2) << OP_SH_RS2))
@@ -410,6 +437,9 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define OP_SH_AQ		26
 #define OP_MASK_RL		0x1
 #define OP_SH_RL		25
+
+#define OP_MASK_RC		0x1f
+#define OP_SH_RC		27
 
 #define OP_MASK_CSR		0xfffU
 #define OP_SH_CSR		20
@@ -631,6 +661,13 @@ enum riscv_insn_class
   INSN_CLASS_ZBB_OR_ZBKB,
   INSN_CLASS_ZBC_OR_ZBKC,
   INSN_CLASS_ZKND_OR_ZKNE,
+  INSN_CLASS_ZPN,
+  INSN_CLASS_ZPSF,
+  INSN_CLASS_ZPRV,
+  INSN_CLASS_XXLDSP,
+  INSN_CLASS_XXLDSPN1X,
+  INSN_CLASS_XXLDSPN2X,
+  INSN_CLASS_XXLDSPN3X,
   INSN_CLASS_V,
   INSN_CLASS_ZVEF,
   INSN_CLASS_ZVBB,

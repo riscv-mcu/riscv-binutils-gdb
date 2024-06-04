@@ -1463,6 +1463,9 @@ static struct riscv_supported_ext riscv_supported_std_z_ext[] =
   {"zcmop",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zcmp",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zcmt",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
+  {"zpn",   ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
+  {"zprv",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
+  {"zpsf",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -1545,6 +1548,10 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xxlczbri",    ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxlczbitrev", ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxlczgp",     ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxldsp",      ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxldspn1x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxldspn2x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxldspn3x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2177,6 +2184,13 @@ riscv_parse_check_conflicts (riscv_parse_subset_t *rps)
       no_conflict = false;
     }
 
+  if (riscv_lookup_subset (rps->subset_list, "zprv", &subset)
+      && xlen < 64)
+    {
+      rps->error_handler
+	(_("rv32 does not support the `zprv' extension."));
+      no_conflict = false;
+    }
   return no_conflict;
 }
 
@@ -2729,6 +2743,30 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports (rps, "zksed");
     case INSN_CLASS_ZKSH:
       return riscv_subset_supports (rps, "zksh");
+    case INSN_CLASS_ZPN:
+      return (riscv_subset_supports (rps, "zpn")
+              || riscv_subset_supports (rps, "xxldsp") || riscv_subset_supports (rps, "xxldspn1x")
+              || riscv_subset_supports (rps, "xxldspn2x") || riscv_subset_supports (rps, "xxldspn3x"));
+    case INSN_CLASS_ZPRV:
+      return (riscv_subset_supports (rps, "zprv")
+              || riscv_subset_supports (rps, "xxldsp") || riscv_subset_supports (rps, "xxldspn1x")
+              || riscv_subset_supports (rps, "xxldspn2x") || riscv_subset_supports (rps, "xxldspn3x"));
+    case INSN_CLASS_ZPSF:
+      return (riscv_subset_supports (rps, "zpsf")
+              || riscv_subset_supports (rps, "xxldsp") || riscv_subset_supports (rps, "xxldspn1x")
+              || riscv_subset_supports (rps, "xxldspn2x") || riscv_subset_supports (rps, "xxldspn3x"));
+
+    case INSN_CLASS_XXLDSP:
+      return (riscv_subset_supports (rps, "xxldsp") || riscv_subset_supports (rps, "xxldspn1x")
+              || riscv_subset_supports (rps, "xxldspn2x") || riscv_subset_supports (rps, "xxldspn3x"));
+    case INSN_CLASS_XXLDSPN1X:
+      return (riscv_subset_supports (rps, "xxldspn1x")|| riscv_subset_supports (rps, "xxldspn2x") 
+              || riscv_subset_supports (rps, "xxldspn3x"));
+    case INSN_CLASS_XXLDSPN2X:
+      return (riscv_subset_supports (rps, "xxldspn2x") || riscv_subset_supports (rps, "xxldspn3x"));
+    case INSN_CLASS_XXLDSPN3X:
+      return riscv_subset_supports (rps, "xxldspn3x");
+
     case INSN_CLASS_V:
       return (riscv_subset_supports (rps, "v")
 	      || riscv_subset_supports (rps, "zve64x")
@@ -3154,6 +3192,14 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xxlczbitrev' or `xxlcz";
     case INSN_CLASS_XXLCZ_GP:
       return "xxlczgp' or `xxlcz";
+    case INSN_CLASS_XXLDSP:
+      return "xxldsp' or `xxldspn1x' or `xxldspn2x' or `xxldspn3x";
+    case INSN_CLASS_XXLDSPN1X:
+      return "xxldspn1x' or `xxldspn2x' or `xxldspn3x";
+    case INSN_CLASS_XXLDSPN2X:
+      return "xxldspn2x' or `xxldspn3x";
+    case INSN_CLASS_XXLDSPN3X:
+      return "xxldspn3x";
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
