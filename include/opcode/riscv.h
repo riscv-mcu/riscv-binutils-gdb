@@ -133,6 +133,61 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define EXTRACT_CV_SIMD_UIMM6(x) \
   ((RV_X(x, 25, 1)) | (RV_X(x, 20, 5) << 1))
 
+/* Xxlcz Specific */
+#define EXTRACT_I5TYPE_UIMM(x) \
+  (RV_X(x, 25, 5))
+#define EXTRACT_I5_1_TYPE_UIMM(x) \
+  (RV_X(x, 20, 5))
+#define EXTRACT_XLCZ_LB_IMM(x) \
+  (RV_X(x, 20, 7) | (-RV_X(x, 27, 1) << 7))
+#define EXTRACT_XLCZ_LH_IMM(x) \
+  ((RV_X(x, 20, 7) << 1) | (-RV_X(x, 27, 1) << 8))
+#define EXTRACT_XLCZ_LW_IMM(x) \
+  ((RV_X(x, 20, 7) << 2) | (-RV_X(x, 27, 1) << 9))
+#define EXTRACT_XLCZ_LD_IMM(x) \
+  ((RV_X(x, 20, 7) << 3) | (-RV_X(x, 27, 1) << 10))
+#define EXTRACT_XLCZ_SB_IMM(x) \
+  (RV_X(x, 7, 5) | (RV_X(x, 25, 2) << 5) | (-RV_X(x, 27, 1) << 7))
+#define EXTRACT_XLCZ_SH_IMM(x) \
+  ((RV_X(x, 7, 5) << 1) | (RV_X(x, 25, 2) << 6) | (-RV_X(x, 27, 1) << 8))
+#define EXTRACT_XLCZ_SW_IMM(x) \
+  ((RV_X(x, 7, 5) << 2) | (RV_X(x, 25, 2) << 7) | (-RV_X(x, 27, 1) << 9))
+#define EXTRACT_XLCZ_SD_IMM(x) \
+  ((RV_X(x, 7, 5) << 3) | (RV_X(x, 25, 2) << 8) | (-RV_X(x, 27, 1) << 10))
+#define EXTRACT_XLCZ_BRI_CIMM(x) \
+  (RV_X(x, 20, 4) | (-RV_X(x, 24, 1) << 4))
+#define EXTRACT_XLCZ_LGPB_IMM(x) \
+  (RV_X(x, 14, 15) | (-RV_X(x, 29, 1) << 15))
+#define EXTRACT_XLCZ_LGPH_IMM(x) \
+  ((RV_X(x, 15, 14) << 1) | (-RV_X(x, 29, 1) << 15))
+#define EXTRACT_XLCZ_LGPW_IMM(x) \
+  ((RV_X(x, 15, 14) << 2) | (-RV_X(x, 29, 1) << 16))
+#define EXTRACT_XLCZ_LGPD_IMM(x) \
+  ((RV_X(x, 15, 14) << 3) | (-RV_X(x, 29, 1) << 17))
+#define EXTRACT_XLCZ_SGPB_IMM(x) \
+  ((RV_X(x, 25, 4) << 11) | (RV_X(x, 14, 6) << 5) | (RV_X(x, 7, 5)) | (-RV_X(x, 29, 1) << 15))
+#define EXTRACT_XLCZ_SGPH_IMM(x) \
+  ((RV_X(x, 25, 4) << 11) | (RV_X(x, 15, 5) << 6) | (RV_X(x, 7, 5) << 1) | (-RV_X(x, 29, 1) << 15))
+#define EXTRACT_XLCZ_SGPW_IMM(x) \
+  ((RV_X(x, 25, 4) << 12) | (RV_X(x, 15, 5) << 7) | (RV_X(x, 7, 5) << 2) | (-RV_X(x, 29, 1) << 16))
+#define EXTRACT_XLCZ_SGPD_IMM(x) \
+  ((RV_X(x, 25, 4) << 13) | (RV_X(x, 15, 5) << 8) | (RV_X(x, 7, 5) << 3) | (-RV_X(x, 29, 1) << 17))
+#define EXTRACT_XLCZ_MAC_IMM(x) \
+  (RV_X(x, 20, 9))
+#define EXTRACT_XLCZ_BRI_OFST(x) \
+  ((RV_X(x, 20, 4) << 6) | (RV_X(x, 7, 5) << 1))
+#define EXTRACT_XLCZ_BITREV_UIMM3(x) \
+  (RV_X(x, 25, 2))
+#define EXTRACT_XLCZ_BMRK_IMM(x) \
+  ((RV_X(x, 25, 6) << 5) | (RV_X(x, 8, 4) << 1) | (-RV_X(x, 7, 1) << 11))
+#define EXTRACT_XLCZ_C_IMM(x) \
+  ((RV_X(x, 11, 1) << 4) | (RV_X(x, 9, 2) << 8) | (RV_X(x, 7, 1) << 6) | (RV_X(x, 6, 1) << 7) | (RV_X(x, 3, 3) << 1) | (RV_X(x, 2, 1) << 5))
+/* addibne */
+#define EXTRACT_XL_ADDIBNE_IMM(x) \
+  ((RV_X(x, 20, 9)) << 1)
+#define EXTRACT_XL_ADDIBNE_SCALE(x) \
+  (RV_X(x, 29, 2))
+
 #define ENCODE_ITYPE_IMM(x) \
   (RV_X(x, 0, 12) << 20)
 #define ENCODE_STYPE_IMM(x) \
@@ -201,6 +256,65 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define ENCODE_CV_SIMD_UIMM6(x) \
   ((RV_X(x, 0, 1) << 25) | (RV_X(x, 1, 5) << 20))
 
+/* Xxlcz Specific */
+#define ENCODE_I5TYPE_UIMM(x) \
+  (RV_X(x, 0, 5) << 25)
+#define ENCODE_I5_1_TYPE_UIMM(x) \
+  (RV_X(x, 0, 5) << 20)
+#define ENCODE_XLCZ_LB_IMM(x) \
+  (RV_X(x, 0, 8) << 20)
+#define ENCODE_XLCZ_LH_IMM(x) \
+  (RV_X(x, 1, 8) << 20)
+#define ENCODE_XLCZ_LW_IMM(x) \
+  (RV_X(x, 2, 8) << 20)
+#define ENCODE_XLCZ_LD_IMM(x) \
+  (RV_X(x, 3, 8) << 20)
+#define ENCODE_XLCZ_SB_IMM(x) \
+  ((RV_X(x, 0, 5) << 7) | (RV_X(x, 5, 3) << 25))
+#define ENCODE_XLCZ_SH_IMM(x) \
+  ((RV_X(x, 1, 5) << 7) | (RV_X(x, 6, 3) << 25))
+#define ENCODE_XLCZ_SW_IMM(x) \
+  ((RV_X(x, 2, 5) << 7) | (RV_X(x, 7, 3) << 25))
+#define ENCODE_XLCZ_SD_IMM(x) \
+  ((RV_X(x, 3, 5) << 7) | (RV_X(x, 8, 3) << 25))
+#define ENCODE_XLCZ_BRI_CIMM(x) \
+  (RV_X(x, 0, 5) << 20)
+#define ENCODE_XLCZ_LGPB_IMM(x) \
+  (RV_X(x, 0, 16) << 14)
+#define ENCODE_XLCZ_LGPH_IMM(x) \
+  (RV_X(x, 1, 15) << 15)
+#define ENCODE_XLCZ_LGPW_IMM(x) \
+  (RV_X(x, 2, 15) << 15)
+#define ENCODE_XLCZ_LGPD_IMM(x) \
+  (RV_X(x, 3, 15) << 15)
+#define ENCODE_XLCZ_SGPB_IMM(x) \
+  ((RV_X(x, 11, 5) << 25) | (RV_X(x, 5, 6) << 14) | (RV_X(x, 0, 5) << 7))
+#define ENCODE_XLCZ_SGPH_IMM(x) \
+  ((RV_X(x, 11, 5) << 25) | (RV_X(x, 6, 5) << 15) | (RV_X(x, 1, 5) << 7))
+#define ENCODE_XLCZ_SGPW_IMM(x) \
+  ((RV_X(x, 12, 5) << 25) | (RV_X(x, 7, 5) << 15) | (RV_X(x, 2, 5) << 7))
+#define ENCODE_XLCZ_SGPD_IMM(x) \
+  ((RV_X(x, 13, 5) << 25) | (RV_X(x, 8, 5) << 15) | (RV_X(x, 3, 5) << 7))
+#define ENCODE_XLCZ_MAC_IMM(x) \
+  (RV_X(x, 0, 9) << 20)
+#define ENCODE_XLCZ_BRI_OFST(x) \
+  ((RV_X(x, 6, 4) << 20) | (RV_X(x, 1, 5) << 7))
+#define ENCODE_XLCZ_BITREV_UIMM3(x) \
+  (RV_X(x, 0, 2) << 25)
+#define ENCODE_XLCZ_DECBNEZ_IMM(x) \
+  (RV_X(x, 1, 10) << 15)
+#define ENCODE_XLCZ_DECBNEZ_SCALE(x) \
+  (RV_X(x, 0, 2) << 25)
+#define ENCODE_XLCZ_BMRK_IMM(x) \
+  ((RV_X(x, 5, 6) << 25) | (RV_X(x, 1, 4) << 8) | (RV_X(x, 11, 1) << 7))
+#define ENCODE_XLCZ_C_IMM(x) \
+  ((RV_X(x, 4, 1) << 11) | (RV_X(x, 8, 2) << 9) | (RV_X(x, 6, 1) << 7) | (RV_X(x, 7, 1) << 6) | (RV_X(x, 1, 3) << 3) | (RV_X(x, 5, 1) << 2))
+
+#define ENCODE_XL_ADDIBNE_IMM(x) \
+  ((RV_X(x, 1, 9) << 20))
+#define ENCODE_XL_ADDIBNE_SCALE(x) \
+  (RV_X(x, 0, 2) << 29)
+
 #define VALID_ITYPE_IMM(x) (EXTRACT_ITYPE_IMM(ENCODE_ITYPE_IMM(x)) == (x))
 #define VALID_STYPE_IMM(x) (EXTRACT_STYPE_IMM(ENCODE_STYPE_IMM(x)) == (x))
 #define VALID_BTYPE_IMM(x) (EXTRACT_BTYPE_IMM(ENCODE_BTYPE_IMM(x)) == (x))
@@ -225,6 +339,10 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define VALID_CJTYPE_IMM(x) (EXTRACT_CJTYPE_IMM(ENCODE_CJTYPE_IMM(x)) == (x))
 #define VALID_RVV_VB_IMM(x) (EXTRACT_RVV_VB_IMM(ENCODE_RVV_VB_IMM(x)) == (x))
 #define VALID_RVV_VC_IMM(x) (EXTRACT_RVV_VC_IMM(ENCODE_RVV_VC_IMM(x)) == (x))
+/* addibne extension.  */
+#define VALID_XL_ADDIBNE_IMM(x) (EXTRACT_XL_ADDIBNE_IMM(ENCODE_XL_ADDIBNE_IMM(x)) == (x))
+#define VALID_XLCZ_BMRK_IMM(x) (EXTRACT_XLCZ_BMRK_IMM(ENCODE_XLCZ_BMRK_IMM(x)) == (x))
+
 #define VALID_ZCB_BYTE_UIMM(x) (EXTRACT_ZCB_BYTE_UIMM(ENCODE_ZCB_BYTE_UIMM(x)) == (x))
 #define VALID_ZCB_HALFWORD_UIMM(x) (EXTRACT_ZCB_HALFWORD_UIMM(ENCODE_ZCB_HALFWORD_UIMM(x)) == (x))
 #define VALID_ZCMP_SPIMM(x) (EXTRACT_ZCMP_SPIMM(ENCODE_ZCMP_SPIMM(x)) == (x))
@@ -373,6 +491,16 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define OP_SH_SREG1		7
 #define OP_MASK_SREG2		0x7
 #define OP_SH_SREG2		2
+
+/*xlcz*/
+#define OP_MASK_C_SCALE		0x3
+#define OP_SH_C_SCALE		2
+
+#define OP_MASK_XL_SCALE		0x3
+#define OP_SH_XL_SCALE		29
+
+#define OP_MASK_XL_RS1		0x1f
+#define OP_SH_XL_RS1		15
 
 #define NVECR 32
 #define NVECM 1
@@ -557,6 +685,16 @@ enum riscv_insn_class
   INSN_CLASS_XSFVQMACCQOQ,
   INSN_CLASS_XSFVQMACCDOD,
   INSN_CLASS_XSFVFNRCLIPXFQF,
+  INSN_CLASS_XXLCZ,
+  INSN_CLASS_XXLCZ_PSTINC,
+  INSN_CLASS_XXLCZ_BMRK,
+  INSN_CLASS_XXLCZ_BITOP,
+  INSN_CLASS_XXLCZ_ABS,
+  INSN_CLASS_XXLCZ_MAC,
+  INSN_CLASS_XXLCZ_SLET,
+  INSN_CLASS_XXLCZ_BRI,
+  INSN_CLASS_XXLCZ_BITREV,
+  INSN_CLASS_XXLCZ_GP,
 };
 
 /* This structure holds information for a particular instruction.  */

@@ -511,6 +511,105 @@ print_insn_args (const char *oparg, insn_t l, bfd_vma pc, disassemble_info *info
 	  print (info->stream, dis_style_text, "%c", *oparg);
 	  break;
 
+	case 'b':
+	  switch (*++oparg)
+	    {
+		case '5':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_I5TYPE_UIMM (l))&0x1F);
+			break;
+		case '8':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_XLCZ_BRI_CIMM (l)));
+			break;
+		case 'B':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_LGPB_IMM (l));
+			break;
+		case 'b':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_SGPB_IMM (l));
+			break;
+		case 'c':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_XLCZ_C_IMM (l))&0x3FF);
+			break;
+		case 'D':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_LGPD_IMM (l));
+			break;
+		case 'd':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_SGPD_IMM (l));
+			break;
+		case 'F':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_XLCZ_BITREV_UIMM3 (l))&0x03);
+			break;
+		case 'H':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_LGPH_IMM (l));
+			break;
+		case 'h':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_SGPH_IMM (l));
+			break;
+		case 'i':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_I5_1_TYPE_UIMM (l))&0x1F);
+			break;
+		case 'K':
+			print (info->stream, dis_style_immediate, "%d", ((int) EXTRACT_XL_ADDIBNE_SCALE (l))&0x03);
+			break;
+		case 'k':
+			info->target = pc - (((int) (~EXTRACT_XL_ADDIBNE_IMM (l)) + 1)&0x3FF);
+			(*info->print_address_func) ((int)info->target, info);
+			break;
+		case 'L':
+			switch (*++oparg)
+			{
+			case 'b':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_LB_IMM (l)); break;
+			case 'h':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_LH_IMM (l)); break;
+			case 'w':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_LW_IMM (l)); break;
+			case 'd':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_LD_IMM (l)); break;
+			default:
+				break;
+			}
+			break;
+		case 'm':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_XLCZ_MAC_IMM (l))&0x3FF);
+			break;
+		case 'O':
+			info->target = pc + EXTRACT_XLCZ_BMRK_IMM (l);
+			(*info->print_address_func) ((int)info->target, info);
+			break;
+		case 'o':
+			print (info->stream, dis_style_immediate, "%d",
+				((int) EXTRACT_XLCZ_BRI_OFST (l))&0x1FF);
+			break;
+		case 'S':
+			switch (*++oparg)
+			{
+			case 'b':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_SB_IMM (l)); break;
+			case 'h':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_SH_IMM (l)); break;
+			case 'w':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_SW_IMM (l)); break;
+			case 'd':print (info->stream, dis_style_immediate, "%d", (int) EXTRACT_XLCZ_SD_IMM (l)); break;
+			default:
+				break;
+			}
+			break;
+		case 'W':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_LGPW_IMM (l));
+			break;
+		case 'w':
+			print (info->stream, dis_style_immediate, "%d",
+				(int) EXTRACT_XLCZ_SGPW_IMM (l));
+			break;
+		}
+		break;
+
 	case '0':
 	  /* Only print constant 0 if it is the last argument.  */
 	  if (!oparg[1])

@@ -876,7 +876,35 @@ static reloc_howto_type howto_table[] =
 	 false,				/* partial_inplace */
 	 0,				/* src_mask */
 	 ENCODE_ITYPE_IMM (-1U),	/* dst_mask */
-	 false) 			/* pcrel_offset */
+	 false), 			/* pcrel_offset */
+
+  HOWTO (R_RISCV_XL_BMRK_BRANCH,		/* type */
+	 0,				/* rightshift */
+	 2,				/* size */
+	 32,				/* bitsize */
+	 true,				/* pc_relative */
+	 0,				/* bitpos */
+	 complain_overflow_dont,	/* complain_on_overflow */
+	 bfd_elf_generic_reloc,		/* special_function */
+	 "R_RISCV_XL_BMRK_BRANCH",		/* name */
+	 false,				/* partial_inplace */
+	 0,				/* src_mask */
+	 ENCODE_XLCZ_BMRK_IMM (-1U),	/* dst_mask */
+	 true),				/* pcrel_offset */
+
+  HOWTO (R_RISCV_XL_ADDIBNE_BRANCH,		/* type */
+	 0,				/* rightshift */
+	 -1,				/* size */
+	 32,				/* bitsize */
+	 true,				/* pc_relative */
+	 0,				/* bitpos */
+	 complain_overflow_dont,	/* complain_on_overflow */
+	 bfd_elf_generic_reloc,		/* special_function */
+	 "R_RISCV_XL_ADDIBNE_BRANCH",		/* name */
+	 false,				/* partial_inplace */
+	 0,				/* src_mask */
+	 ENCODE_XL_ADDIBNE_IMM (-1U),	/* dst_mask */
+	 true),				/* pcrel_offset */
 };
 
 static reloc_howto_type howto_table_internal[] =
@@ -1020,6 +1048,8 @@ static const struct elf_reloc_map riscv_reloc_map[] =
   { BFD_RELOC_RISCV_32_PCREL, R_RISCV_32_PCREL },
   { BFD_RELOC_RISCV_SET_ULEB128, R_RISCV_SET_ULEB128 },
   { BFD_RELOC_RISCV_SUB_ULEB128, R_RISCV_SUB_ULEB128 },
+  { BFD_RELOC_RISCV_XL_BMRK, R_RISCV_XL_BMRK_BRANCH },
+  { BFD_RELOC_RISCV_XL_ADDIBNE, R_RISCV_XL_ADDIBNE_BRANCH },
 };
 
 /* Given a BFD reloc type, return a howto structure.  */
@@ -1505,6 +1535,16 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xsfvqmaccqoq",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
   {"xsfvqmaccdod",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
   {"xsfvfnrclipxfqf",	ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
+  {"xxlcz",       ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczpstinc", ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczbmrk",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczbitop",  ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczslet",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczabs",    ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczmac",    ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczbri",    ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczbitrev", ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlczgp",     ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2794,6 +2834,26 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports (rps, "xsfvqmaccdod");
     case INSN_CLASS_XSFVFNRCLIPXFQF:
       return riscv_subset_supports (rps, "xsfvfnrclipxfqf");
+    case INSN_CLASS_XXLCZ:
+      return riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_PSTINC:
+      return riscv_subset_supports(rps, "xxlczpstinc") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_BMRK:
+      return riscv_subset_supports(rps, "xxlczbmrk") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_BITOP:
+      return riscv_subset_supports(rps, "xxlczbitop") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_SLET:
+      return riscv_subset_supports(rps, "xxlczslet") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_ABS:
+      return riscv_subset_supports(rps, "xxlczabs") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_BRI:
+      return riscv_subset_supports(rps, "xxlczbri") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_BITREV:
+      return riscv_subset_supports(rps, "xxlczbitrev") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_GP:
+      return riscv_subset_supports(rps, "xxlczgp") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLCZ_MAC:
+      return riscv_subset_supports(rps, "xxlczmac") || riscv_subset_supports(rps, "xxlcz");
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
@@ -3074,6 +3134,26 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xtheadzvamo";
     case INSN_CLASS_XSFCEASE:
       return "xsfcease";
+    case INSN_CLASS_XXLCZ:
+      return "xxlcz";
+    case INSN_CLASS_XXLCZ_PSTINC:
+      return "xxlczpstinc' or `xxlcz";
+    case INSN_CLASS_XXLCZ_BMRK:
+      return "xxlczbmrk' or `xxlcz";
+    case INSN_CLASS_XXLCZ_BITOP:
+      return "xxlczbitop' or `xxlcz";
+    case INSN_CLASS_XXLCZ_ABS:
+      return "xxlczabs' or `xxlcz";
+    case INSN_CLASS_XXLCZ_MAC:
+      return "xxlczmac' or `xxlcz";
+    case INSN_CLASS_XXLCZ_SLET:
+      return "xxlczslet' or `xxlcz";
+    case INSN_CLASS_XXLCZ_BRI:
+      return "xxlczbri' or `xxlcz";
+    case INSN_CLASS_XXLCZ_BITREV:
+      return "xxlczbitrev' or `xxlcz";
+    case INSN_CLASS_XXLCZ_GP:
+      return "xxlczgp' or `xxlcz";
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));

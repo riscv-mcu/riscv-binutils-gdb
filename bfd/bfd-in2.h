@@ -5453,6 +5453,10 @@ enum bfd_reloc_code_real
   BFD_RELOC_RISCV_SET_ULEB128,
   BFD_RELOC_RISCV_SUB_ULEB128,
 
+  /* Nuclei custom Relocations*/
+  BFD_RELOC_RISCV_XL_BMRK,
+  BFD_RELOC_RISCV_XL_ADDIBNE,
+
   /* Renesas RL78 Relocations.  */
   BFD_RELOC_RL78_NEG8,
   BFD_RELOC_RL78_NEG16,
