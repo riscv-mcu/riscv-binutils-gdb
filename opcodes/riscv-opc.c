@@ -2449,6 +2449,12 @@ const struct riscv_opcode riscv_opcodes[] =
 {"xl.lgp.d",  64, INSN_CLASS_XXLCZ_GP, "d,bD", MATCH_XL_LGP_D, MASK_XL_LGP_D, match_opcode, 0 },
 {"xl.sgp.d",  64, INSN_CLASS_XXLCZ_GP, "t,bd", MATCH_XL_SGP_D, MASK_XL_SGP_D, match_opcode, 0 },
 
+//Nuclei VPU
+{"sfvqmaccu.vv",  0, INSN_CLASS_V,  "Vd,Vt,Vs", MATCH_SFVQMACCUVV, MASK_SFVQMACCUVV, match_opcode, 0 },
+{"sfvqmacc.vv",  0, INSN_CLASS_V,  "Vd,Vt,Vs", MATCH_SFVQMACC, MASK_SFVQMACC, match_opcode, 0 },
+{"sfvqmaccus.vv",  0, INSN_CLASS_V,  "Vd,Vt,Vs", MATCH_SFVQMACCUS, MASK_SFVQMACCUS, match_opcode, 0 },
+{"sfvqmaccsu.vv",  0, INSN_CLASS_V,  "Vd,Vt,Vs", MATCH_SFVQMACCSU, MASK_SFVQMACCSU, match_opcode, 0 },
+
 /* Vendor-specific (CORE-V) Xcvbitmanip instructions.  */
 {"cv.extractr",     0, INSN_CLASS_XCVBITMANIP, "d,s,t", MATCH_CV_EXTRACTR, MASK_CV_EXTRACTR, match_opcode, 0},
 {"cv.extractur",    0, INSN_CLASS_XCVBITMANIP, "d,s,t", MATCH_CV_EXTRACTUR, MASK_CV_EXTRACTUR, match_opcode, 0},
