@@ -1222,6 +1222,7 @@ static struct riscv_implicit_subset riscv_implicit_subsets[] =
   {"xsfvqmaccdod", "+zve32x,+zvl128b", check_implicit_always},
   {"xsfvfnrclipxfqf", "+zve32f", check_implicit_always},
 
+  {"xxlvqmacc", "+zve32x", check_implicit_always},
   {"v", "+zve64d,+zvl128b", check_implicit_always},
   {"zvfh", "+zvfhmin,+zfhmin", check_implicit_always},
   {"zvfhmin", "+zve32f", check_implicit_always},
@@ -1555,6 +1556,7 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xxldspn1x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxldspn2x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxldspn3x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlvqmacc",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2904,6 +2906,8 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports(rps, "xxlczgp") || riscv_subset_supports(rps, "xxlcz");
     case INSN_CLASS_XXLCZ_MAC:
       return riscv_subset_supports(rps, "xxlczmac") || riscv_subset_supports(rps, "xxlcz");
+    case INSN_CLASS_XXLVQMACC:
+      return riscv_subset_supports (rps, "xxlvqmacc");
     case INSN_CLASS_ZILSD:
       return riscv_subset_supports(rps, "zilsd");
     case INSN_CLASS_ZCLSD:
