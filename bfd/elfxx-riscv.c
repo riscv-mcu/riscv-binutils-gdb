@@ -1206,7 +1206,7 @@ static struct riscv_implicit_subset riscv_implicit_subsets[] =
 {
   {"g", "+i,+m,+a,+f,+d,+zicsr,+zifencei", check_implicit_always},
   {"e", "+i,+zicsr,+zifencei", check_implicit_always},
-  {"i", "+zicsr,+zifencei", check_implicit_for_i},
+  {"i", "+zicsr,+zifencei", check_implicit_always},
   {"zicntr", "+zicsr", check_implicit_always},
   {"zihpm", "+zicsr", check_implicit_always},
 
