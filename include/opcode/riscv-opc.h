@@ -3554,14 +3554,14 @@
 #define MASK_XL_SGP_D      0xc000707f
 
 //Nuclei VPU
-#define MATCH_XLVQMACCUVV  0xf400107b
-#define MASK_XLVQMACCUVV   0xfe00707f
-#define MATCH_XLVQMACC     0xf600107b
-#define MASK_XLVQMACC      0xfe00707f
-#define MATCH_XLVQMACCUS   0xf800107b
-#define MASK_XLVQMACCUS    0xfe00707f
-#define MATCH_XLVQMACCSU   0xfa00107b
-#define MASK_XLVQMACCSU    0xfe00707f
+#define MATCH_XLVQMACCUVV  0xb800107b
+#define MASK_XLVQMACCUVV   0xfc00707f
+#define MATCH_XLVQMACC     0xbc00107b
+#define MASK_XLVQMACC      0xfc00707f
+#define MATCH_XLVQMACCUS   0xf400107b
+#define MASK_XLVQMACCUS    0xfc00707f
+#define MATCH_XLVQMACCSU   0xf800107b
+#define MASK_XLVQMACCSU    0xfc00707f
 
 /* Zawrs instructions.  */
 #define MATCH_WRS_NTO 0x00d00073
