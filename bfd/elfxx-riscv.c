@@ -1557,6 +1557,8 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xxldspn2x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxldspn3x",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxlvqmacc",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
+  {"xxlfbf",      ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
+  {"xxlvfbf",     ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2908,6 +2910,10 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports(rps, "xxlczmac") || riscv_subset_supports(rps, "xxlcz");
     case INSN_CLASS_XXLVQMACC:
       return riscv_subset_supports (rps, "xxlvqmacc");
+    case INSN_CLASS_XXLFBF:
+      return riscv_subset_supports(rps, "xxlfbf");
+    case INSN_CLASS_XXLVFBF:
+      return riscv_subset_supports(rps, "xxlvfbf");
     case INSN_CLASS_ZILSD:
       return riscv_subset_supports(rps, "zilsd");
     case INSN_CLASS_ZCLSD:
@@ -3220,6 +3226,10 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xxldspn2x' or `xxldspn3x";
     case INSN_CLASS_XXLDSPN3X:
       return "xxldspn3x";
+    case INSN_CLASS_XXLFBF:
+      return "xxlfbf";
+    case INSN_CLASS_XXLVFBF:
+      return "xxlvfbf";
     case INSN_CLASS_ZILSD:
       return "zilsd";
     case INSN_CLASS_ZCLSD:
