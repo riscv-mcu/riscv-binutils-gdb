@@ -1468,8 +1468,8 @@ static struct riscv_supported_ext riscv_supported_std_z_ext[] =
   {"zpn",   ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zprv",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zpsf",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
-  {"zilsd",            ISA_SPEC_CLASS_DRAFT,   0, 10, 0 },
-  {"zclsd",            ISA_SPEC_CLASS_DRAFT,   0, 10, 0 },
+  {"zilsd",            ISA_SPEC_CLASS_DRAFT,   1, 0, 0 },
+  {"zclsd",            ISA_SPEC_CLASS_DRAFT,   1, 0, 0 },
   {NULL, 0, 0, 0, 0}
 };
 
