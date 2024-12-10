@@ -2450,10 +2450,10 @@ const struct riscv_opcode riscv_opcodes[] =
 {"xl.sgp.d",  64, INSN_CLASS_XXLCZ_GP, "t,bd", MATCH_XL_SGP_D, MASK_XL_SGP_D, match_opcode, 0 },
 
 //Nuclei VPU
-{"xl.vqmaccu.vv",  0, INSN_CLASS_XXLVQMACC,  "Vd,Vt,VsVm", MATCH_XLVQMACCUVV, MASK_XLVQMACCUVV, match_opcode, 0 },
-{"xl.vqmacc.vv",   0, INSN_CLASS_XXLVQMACC,  "Vd,Vt,VsVm", MATCH_XLVQMACC, MASK_XLVQMACC, match_opcode, 0 },
-{"xl.vqmaccus.vv", 0, INSN_CLASS_XXLVQMACC,  "Vd,Vt,VsVm", MATCH_XLVQMACCUS, MASK_XLVQMACCUS, match_opcode, 0 },
-{"xl.vqmaccsu.vv", 0, INSN_CLASS_XXLVQMACC,  "Vd,Vt,VsVm", MATCH_XLVQMACCSU, MASK_XLVQMACCSU, match_opcode, 0 },
+{"xl.vqmaccu.vv",  0, INSN_CLASS_XXLVQMACC,  "Vd,Vs,VtVm", MATCH_XLVQMACCUVV, MASK_XLVQMACCUVV, match_opcode, 0 },
+{"xl.vqmacc.vv",   0, INSN_CLASS_XXLVQMACC,  "Vd,Vs,VtVm", MATCH_XLVQMACC, MASK_XLVQMACC, match_opcode, 0 },
+{"xl.vqmaccus.vv", 0, INSN_CLASS_XXLVQMACC,  "Vd,Vs,VtVm", MATCH_XLVQMACCUS, MASK_XLVQMACCUS, match_opcode, 0 },
+{"xl.vqmaccsu.vv", 0, INSN_CLASS_XXLVQMACC,  "Vd,Vs,VtVm", MATCH_XLVQMACCSU, MASK_XLVQMACCSU, match_opcode, 0 },
 
 /* Vendor-specific (CORE-V) Xcvbitmanip instructions.  */
 {"cv.extractr",     0, INSN_CLASS_XCVBITMANIP, "d,s,t", MATCH_CV_EXTRACTR, MASK_CV_EXTRACTR, match_opcode, 0},
