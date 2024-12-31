@@ -2140,8 +2140,8 @@ append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
 	    {
 	      as_bad (_("relaxable branches not supported in absolute section"));
 	      return;
-	    }
-
+	    }	  
+ 
 	  add_relaxed_insn (ip, worst_case, best_case,
 			    RELAX_BRANCH_ENCODE (j, best_case == 2, worst_case),
 			    address_expr->X_add_symbol,
@@ -2177,7 +2177,7 @@ append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
     {
       frag_wane (frag_now);
       frag_new (0);
-    }
+	}
 }
 
 /* Return TRUE if instruction combiner is available.  */
@@ -4985,7 +4985,7 @@ void riscv_append_insn (struct riscv_cl_insn *insn, expressionS *imm_expr,
   int local_label_step = 0;
   char *input_char = (input_line_pointer + 1);
   int mask = insn->insn_mo->mask;
-
+	
   if (insn->insn_mo->pinfo == INSN_MACRO)
     {
       if(mask == M_CALL)
@@ -5152,8 +5152,8 @@ md_assemble (char *str)
   riscv_mapping_state (MAP_INSN, 0, false/* fr_align_code */);
 
   const struct riscv_ip_error error = riscv_ip (str, &insn, &imm_expr,
-						&imm_reloc, op_hash);
-
+  						&imm_reloc, op_hash);
+  
   if (error.msg)
     {
       if (error.missing_ext)
@@ -6187,7 +6187,7 @@ md_convert_frag_branch (fragS *fragp)
 	    goto jump;
 
 	  case 2:
-	    /* Just keep the RVC branch.  */
+	    /* Just keep the RVC branch.  */	    
       insn = bfd_getl32 (buf);
       if ((insn & MASK_XL_ADDIBNE) == MATCH_XL_ADDIBNE)
         {
@@ -6215,8 +6215,11 @@ md_convert_frag_branch (fragS *fragp)
       insn = bfd_getl32 (buf);
       if ((insn & MATCH_XL_ADDIBNE) != MATCH_XL_ADDIBNE)
       {
-          insn ^= MATCH_BEQ ^ MATCH_BNE;
-          insn |= ENCODE_BTYPE_IMM (8);
+	if(((insn & MATCH_XL_BEQI) != MATCH_XL_BEQI) && ((insn & MATCH_XL_BNEI) != MATCH_XL_BNEI))
+	{
+            insn ^= MATCH_BEQ ^ MATCH_BNE;
+            insn |= ENCODE_BTYPE_IMM (8);
+	}
       }
       else
       {

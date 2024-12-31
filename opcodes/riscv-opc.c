@@ -2458,8 +2458,8 @@ const struct riscv_opcode riscv_opcodes[] =
 {"xl.fl0",       0, INSN_CLASS_XXLCZ_BITOP, "d,s", MATCH_XL_FL0, MASK_XL_FL0, match_opcode, 0 },
 {"xl.ff0",       0, INSN_CLASS_XXLCZ_BITOP, "d,s", MATCH_XL_FF0, MASK_XL_FF0, match_opcode, 0 },
 
-{"xl.beqi",    0, INSN_CLASS_XXLCZ_BRI, "s,b8,p", MATCH_XL_BEQI, MASK_XL_BEQI, match_opcode, INSN_BRANCH },
-{"xl.bnei",    0, INSN_CLASS_XXLCZ_BRI, "s,b8,p", MATCH_XL_BNEI, MASK_XL_BNEI, match_opcode, INSN_BRANCH },
+{"xl.beqi",      0, INSN_CLASS_XXLCZ_BRI, "s,Xc4,p", MATCH_XL_BEQI, MASK_XL_BEQI, match_opcode, INSN_CONDBRANCH},
+{"xl.bnei",      0, INSN_CLASS_XXLCZ_BRI, "s,Xc4,p", MATCH_XL_BNEI, MASK_XL_BNEI, match_opcode, INSN_CONDBRANCH},
 
 {"xl.addibne", 32, INSN_CLASS_XXLCZ_BRI, "d,s,bK,bk", MATCH_XL_ADDIBNE, MASK_XL_ADDIBNE, match_opcode, INSN_BRANCH },
 
