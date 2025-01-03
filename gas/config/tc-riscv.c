@@ -39,6 +39,7 @@
 int md_flag_idx = 0;
 extern char is_c_file_flag;
 static bool use_insn_combiner(void);
+static void release_cached_insn(int start);
 /* Information about an instruction, including its format, operands
    and fixups.  */
 struct riscv_cl_insn
@@ -2243,30 +2244,23 @@ riscv_xlcz_addibne_2 (struct riscv_cl_insn *insn,
     return FALSE;
 
   rd_addi = EXTRACT_OPERAND (RD, insn_combiner[0]->insn.insn_opcode);
-  
+	
   if (insn->insn_mo->match == MATCH_BNE
       && (((int)EXTRACT_OPERAND (RS1, insn->insn_opcode) == rd_addi) || (((int)EXTRACT_OPERAND (RS2, insn->insn_opcode) == rd_addi) && md_flag_idx == 0)))
       {
         if (imm_expr->X_op != O_constant
-            && S_IS_DEFINED (imm_expr->X_add_symbol))
+            && S_IS_DEFINED (imm_expr->X_add_symbol) && ((md_flag_idx == 1) || (md_flag_idx == 0)))
         {
             label_loc = S_GET_VALUE (imm_expr->X_add_symbol);
             insn_loc = frag_more (0) - frag_now->fr_literal;
             offset = insn_loc - label_loc;
 
-            if(offset <= 0)
-            {
-              return TRUE;
-            }
-            else
-            {
-              return FALSE;
-            }
-          }
-          else
-          {
-            return FALSE;
-          }
+	    return TRUE;   
+	}
+	else
+        {
+          return FALSE;
+        }
       }
   return FALSE;
 }
@@ -5090,6 +5084,14 @@ void riscv_append_insn (struct riscv_cl_insn *insn, expressionS *imm_expr,
             md_flag_idx = 0;
             return;
         }
+     }
+
+     if (insn->insn_mo->match == MATCH_ADDI || insn->insn_mo->match == MATCH_C_ADDI)
+     {
+	    release_cached_insn (0);
+            append_insn (insn, imm_expr, imm_reloc);
+            md_flag_idx = 0;
+            return;
      }
 
      if(md_flag_idx >= 32)
