@@ -1392,6 +1392,7 @@ static struct riscv_supported_ext riscv_supported_std_z_ext[] =
   {"zimop",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zicfiss",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zicfilp",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
+  {"zilsd",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zmmul",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"za64rs",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"za128rs",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
@@ -1471,11 +1472,10 @@ static struct riscv_supported_ext riscv_supported_std_z_ext[] =
   {"zcmop",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zcmp",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zcmt",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
+  {"zclsd",		ISA_SPEC_CLASS_DRAFT,		1, 0,  0 },
   {"zpn",   ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zprv",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
   {"zpsf",  ISA_SPEC_CLASS_DRAFT,  0, 54,  0},
-  {"zilsd",            ISA_SPEC_CLASS_DRAFT,   1, 0, 0 },
-  {"zclsd",            ISA_SPEC_CLASS_DRAFT,   1, 0, 0 },
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2177,7 +2177,6 @@ riscv_parse_check_conflicts (riscv_parse_subset_t *rps)
 	(_("`xtheadvector' is conflict with the `v' extension"));
       no_conflict = false;
     }
-
   if (riscv_lookup_subset (rps->subset_list, "zclsd", &subset)
       && ((riscv_lookup_subset (rps->subset_list, "c", &subset)
 	   && riscv_lookup_subset (rps->subset_list, "f", &subset))
@@ -2663,6 +2662,8 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
 	     && riscv_subset_supports (rps, "zcmop");
     case INSN_CLASS_ZICFILP:
       return riscv_subset_supports (rps, "zicfilp");
+    case INSN_CLASS_ZILSD:
+      return riscv_subset_supports(rps, "zilsd");
     case INSN_CLASS_M:
       return riscv_subset_supports (rps, "m");
     case INSN_CLASS_ZMMUL:
@@ -2845,6 +2846,8 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports (rps, "zcmp");
     case INSN_CLASS_ZCMT:
       return riscv_subset_supports (rps, "zcmt");
+    case INSN_CLASS_ZCLSD:
+      return riscv_subset_supports(rps, "zclsd");
     case INSN_CLASS_SMCTR_OR_SSCTR:
       return (riscv_subset_supports (rps, "smctr")
 	      || riscv_subset_supports (rps, "ssctr"));
@@ -2932,10 +2935,6 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports(rps, "xxlfbf");
     case INSN_CLASS_XXLVFBF:
       return riscv_subset_supports(rps, "xxlvfbf");
-    case INSN_CLASS_ZILSD:
-      return riscv_subset_supports(rps, "zilsd");
-    case INSN_CLASS_ZCLSD:
-      return riscv_subset_supports(rps, "zclsd");
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
@@ -2996,6 +2995,8 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "zihintpause";
     case INSN_CLASS_ZIMOP:
       return "zimop";
+    case INSN_CLASS_ZILSD:
+      return "zilsd";
     case INSN_CLASS_M:
       return "m";
     case INSN_CLASS_ZMMUL:
@@ -3181,6 +3182,8 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "zcmp";
     case INSN_CLASS_ZCMT:
       return "zcmt";
+    case INSN_CLASS_ZCLSD:
+      return "zclsd";
     case INSN_CLASS_SMCTR_OR_SSCTR:
       return _("smctr' or `ssctr");
     case INSN_CLASS_SVINVAL:
@@ -3263,10 +3266,6 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xxlfbf";
     case INSN_CLASS_XXLVFBF:
       return "xxlvfbf";
-    case INSN_CLASS_ZILSD:
-      return "zilsd";
-    case INSN_CLASS_ZCLSD:
-      return "zclsd";
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
