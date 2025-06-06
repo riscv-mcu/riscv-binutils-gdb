@@ -96,6 +96,7 @@ imply zvks
 imply smaia
 imply smcsrind
 imply smcntrpmf
+imply smrnmi
 imply smstateen
 imply smepmp
 imply smdbltrp
