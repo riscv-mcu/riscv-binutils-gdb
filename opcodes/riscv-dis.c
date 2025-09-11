@@ -633,6 +633,11 @@ print_insn_args (const char *oparg, insn_t l, bfd_vma pc, disassemble_info *info
 		}
 		break;
 
+	case 'e':
+		print (info->stream, dis_style_immediate, "%d",
+			(int) EXTRACT_POPXRET_IMM (l));
+		break;
+
 	case '0':
 	  /* Only print constant 0 if it is the last argument.  */
 	  if (!oparg[1])
