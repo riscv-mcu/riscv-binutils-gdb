@@ -203,6 +203,10 @@ static inline unsigned int riscv_insn_length (insn_t insn)
 #define EXTRACT_XL_ADDIBNE_SCALE(x) \
   (RV_X(x, 29, 2))
 
+/* ECLIC V2 */
+#define EXTRACT_POPXRET_IMM(x) \
+  (RV_X(x, 15, 5))
+
 #define ENCODE_ITYPE_IMM(x) \
   (RV_X(x, 0, 12) << 20)
 #define ENCODE_STYPE_IMM(x) \
@@ -325,6 +329,11 @@ static inline unsigned int riscv_insn_length (insn_t insn)
   ((RV_X(x, 1, 9) << 20))
 #define ENCODE_XL_ADDIBNE_SCALE(x) \
   (RV_X(x, 0, 2) << 29)
+
+/* ECLIC V2 */
+#define ENCODE_POPXRET_IMM(x) \
+  ((RV_X(x, 0, 5) << 15))
+
 /* RVP */
 #define ENCODE_PTYPE_IMM3U(x) \
   (RV_X(x, 0, 3) << 20)

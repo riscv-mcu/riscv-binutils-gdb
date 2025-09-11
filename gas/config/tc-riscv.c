@@ -1834,6 +1834,8 @@ validate_riscv_insn (const struct riscv_opcode *opc, int length)
       }
     break;
 
+	case 'e': used_bits |= ENCODE_POPXRET_IMM(-1U); break;
+
 	case 'X': /* Vendor-specific operands.  */
 	  switch (*++oparg)
 	    {
@@ -4274,6 +4276,13 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
           asarg = expr_parse_end;
         }
 	      continue;
+
+      case 'e':
+        my_getExpression (imm_expr, asarg);
+        check_absolute_expr (ip, imm_expr, FALSE);
+        asarg = expr_parse_end;
+        ip->insn_opcode |= ENCODE_POPXRET_IMM (imm_expr->X_add_number);
+        continue;
 
 	    case 'j': /* Sign-extended immediate.  */
 	      p = percent_op_itype;
