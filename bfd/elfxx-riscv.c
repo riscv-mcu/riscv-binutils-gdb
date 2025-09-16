@@ -1583,6 +1583,7 @@ static struct riscv_supported_ext riscv_supported_vendor_x_ext[] =
   {"xxlvqmacc",   ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {"xxlfbf",      ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
   {"xxlvfbf",     ISA_SPEC_CLASS_DRAFT,	1, 0, 0},
+  {"xxlvw",       ISA_SPEC_CLASS_DRAFT, 1, 0, 0},
   {NULL, 0, 0, 0, 0}
 };
 
@@ -2951,6 +2952,8 @@ riscv_multi_subset_supports (riscv_parse_subset_t *rps,
       return riscv_subset_supports(rps, "xxlfbf");
     case INSN_CLASS_XXLVFBF:
       return riscv_subset_supports(rps, "xxlvfbf");
+    case INSN_CLASS_XXLVW:
+      return riscv_subset_supports(rps, "xxlvw");
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
@@ -3282,6 +3285,8 @@ riscv_multi_subset_supports_ext (riscv_parse_subset_t *rps,
       return "xxlfbf";
     case INSN_CLASS_XXLVFBF:
       return "xxlvfbf";
+    case INSN_CLASS_XXLVW:
+      return "xxlvw";
     default:
       rps->error_handler
         (_("internal: unreachable INSN_CLASS_*"));
