@@ -1207,9 +1207,9 @@
 #define MASK_RSUBW  0xfe00707f
 #define MATCH_URSUBW 0x3200107f
 #define MASK_URSUBW  0xfe00707f
-#define MATCH_RDOV 0x80102073
-#define MASK_RDOV  0xfffff07f
-#define MATCH_CLROV 0x8010fff3
+#define MATCH_RDOV (MATCH_CSRRS|(NUCLEI_CSR_UCODE << OP_SH_CSR))
+#define MASK_RDOV  (0xffffffffU ^ MASK_RD)
+#define MATCH_CLROV (MATCH_CSRRCI | (NUCLEI_CSR_UCODE << OP_SH_CSR) | (1 << OP_SH_RS1))
 #define MASK_CLROV  0xffffffff
 #define MATCH_AVE 0xe000007f
 #define MASK_AVE  0xfe00707f
