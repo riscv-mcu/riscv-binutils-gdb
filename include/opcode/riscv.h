@@ -754,6 +754,7 @@ enum riscv_insn_class
   INSN_CLASS_XXLVFBF,
   INSN_CLASS_ZILSD,
   INSN_CLASS_ZCLSD,
+  INSN_CLASS_XXLVW,
 };
 
 /* This structure holds information for a particular instruction.  */
