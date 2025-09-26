@@ -81,7 +81,7 @@ riscv_elf_before_allocation (void)
 	ENABLE_RELAXATION;
     }
 
-  link_info.relax_pass = 2;
+  link_info.relax_pass = 5;
 }
 
 static void
@@ -139,8 +139,108 @@ riscv_create_output_section_statements (void)
   riscv_elf${ELFSIZE}_set_options (&link_info, &params);
 }
 
+static bool
+riscv_use_table_jump (struct bfd_link_info *info)
+{
+  unsigned xlen = ${ELFSIZE};
+  riscv_subset_list_t subsets;
+  bool ret;
+
+  /* If relax is disabled by user, table jump insn
+    will not be generated.  */
+  if (info->disable_target_specific_optimizations >= 1)
+    return false;
+
+  if (!bfd_link_executable (info))
+    return false;
+
+  bfd *obfd = info->output_bfd;
+  obj_attribute *out_attr = elf_known_obj_attributes_proc (obfd);
+
+  memset(&subsets, 0, sizeof(riscv_subset_list_t));
+
+  riscv_parse_subset_t riscv_rps_ld_out =
+	{&subsets, _bfd_error_handler, &xlen, NULL, false, NULL, false};
+
+  if (!riscv_parse_subset (&riscv_rps_ld_out, out_attr[Tag_RISCV_arch].s))
+    return false;
+
+  ret = riscv_subset_supports (&riscv_rps_ld_out, "zcmt");
+
+  riscv_release_subset_list (&subsets);
+
+  return ret;
+}
+
+#define TABLE_SEC_FLGS ( \
+	SEC_CODE | SEC_ALLOC | SEC_LOAD \
+	| SEC_HAS_CONTENTS | SEC_READONLY \
+	| SEC_IN_MEMORY | SEC_KEEP \
+	| SEC_RELOC \
+	| SEC_LINKER_CREATED /* to skip output of LTO pass.  */ \
+	)
+
+static bfd*
+riscv_get_last_bfd (struct bfd_link_info *info)
+{
+  bfd *abfd = info->input_bfds;
+  while (abfd->link.next)
+    abfd = abfd->link.next;
+  return abfd;
+}
+
+static asection *
+riscv_elf_create_target_section (struct bfd_link_info *info, bfd *abfd,
+				 char *sec_name, char *sym_name,
+				 bfd_size_type sec_size,
+				 unsigned int sec_aligned_power,
+				 flagword flags)
+{
+  asection *itable;
+  struct bfd_link_hash_entry *h;
+
+  /* Create section.  */
+  itable = bfd_make_section_with_flags (abfd, sec_name, flags);
+
+  if (itable && riscv_use_table_jump(info))
+    {
+      itable->size = sec_size;
+      itable->alignment_power = sec_aligned_power;
+      itable->contents = bfd_zalloc (abfd, itable->size);
+      itable->gc_mark = 1;
+
+      /* Add a symbol in the head of target section to objdump clearly.  */
+      h = bfd_link_hash_lookup (info->hash, sym_name,
+				false, false, false);
+      _bfd_generic_link_add_one_symbol
+	(info, info->output_bfd, sym_name,
+	 BSF_GLOBAL | BSF_WEAK, itable, 0, (const char *) NULL, false,
+	 get_elf_backend_data (info->output_bfd)->collect, &h);
+    }
+  return itable;
+}
+
+
+static void
+riscv_elf_after_check_relocs (void)
+{
+    struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (&link_info);
+    bfd *abfd;
+    flagword flags;
+
+    riscv_table_jump_htab_t *tjhtab = htab->table_jump_htab;
+      abfd = riscv_get_last_bfd (&link_info);
+      flags = TABLE_SEC_FLGS;
+      tjhtab->tablejump_sec_owner = abfd;
+      /* Since we'll adjust the table size in "riscv_elf_execit_build_itable",
+	 it is okay to set the size to the maximum here.  */
+      tjhtab->tablejump_sec = riscv_elf_create_target_section (&link_info,
+	abfd, TABLE_JUMP_SEC_NAME, "_JVT_BASE_", 4*512, 6, flags);
+    after_check_relocs_default ();
+}
 EOF
 
 LDEMUL_BEFORE_ALLOCATION=riscv_elf_before_allocation
 LDEMUL_AFTER_ALLOCATION=gld${EMULATION_NAME}_after_allocation
 LDEMUL_CREATE_OUTPUT_SECTION_STATEMENTS=riscv_create_output_section_statements
+LDEMUL_AFTER_CHECK_RELOCS=riscv_elf_after_check_relocs

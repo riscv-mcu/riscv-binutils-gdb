@@ -61,6 +61,9 @@ struct riscv_private_data
 {
   bfd_vma gp;
   bfd_vma print_addr;
+  bfd_vma jvt_base;
+  bfd_vma jvt_start; /* real table start.  */
+  bfd_vma jvt_end;
   bfd_vma hi_addr[OP_MASK_RD + 1];
   bool to_print_addr;
   bool has_gp;
@@ -225,6 +228,90 @@ maybe_print_address (struct riscv_private_data *pd, int base_reg, int offset,
     pd->print_addr = (bfd_vma)(uint32_t)pd->print_addr;
 }
 
+/* Print table jump index.  */
+static bool
+print_jvt_index (disassemble_info *info, unsigned int index)
+{
+  bfd_vma entry_value;
+  bfd_vma memaddr;
+  int status;
+
+  bfd_byte packet[8] = { 0 };
+  struct riscv_private_data *pd = info->private_data;
+
+  memaddr = pd->jvt_base + index * (xlen / 8);
+  status = (*info->read_memory_func) (memaddr, packet, xlen / 8, info);
+  if (status != 0)
+    {
+      /* Try to read directly from table jump section.  */
+      static asection *section = NULL;
+      static bfd_vma bias = 0;
+      static bool no_more_try = false;
+      if (!section && !no_more_try)
+	{
+	  section = bfd_get_section_by_name (info->section->owner,
+					     TABLE_JUMP_SEC_NAME);
+	  /* If not found, try symbol "_JVT_BASE_".  */
+	  if (section == NULL)
+	    {
+	      /* TODO: find the existed API to do this.  */
+	      int i;
+	      for (i = 0; i < info->symtab_size; i++)
+		{
+		  if (0 == strcmp ("_JVT_BASE_", info->symtab[i]->name))
+		    {
+		      section = info->symtab[i]->section;
+		      bias = info->symtab[i]->value;
+		      break;
+		    }
+		}
+	    }
+	  /* Lookup once only.  */
+	  if (section == NULL)
+	    no_more_try = true;
+	}
+      if (section)
+	{
+	  int off = pd->jvt_base + index * (xlen/8) - pd->jvt_start;
+	  if (bfd_get_section_contents (section->owner, section, packet,
+					off + bias, (xlen / 8)))
+	    status = 0;
+	}
+    }
+  if (status != 0)
+    return false;
+
+  entry_value = xlen == 32 ? bfd_getl32 (packet) : bfd_getl64 (packet);
+
+  pd->print_addr = (bfd_vma)(uint32_t)entry_value;
+  pd->to_print_addr = true;
+
+  return true;
+}
+
+/* Print table jump entry value.  */
+
+static bool
+print_jvt_entry_value (disassemble_info *info, bfd_vma memaddr)
+{
+  bfd_vma entry_value;
+  int status;
+  struct riscv_private_data *pd = info->private_data;
+  bfd_byte packet[8] = {0};
+  unsigned index = (memaddr - pd->jvt_base) / (xlen / 8);
+
+  status = (*info->read_memory_func) (memaddr, packet, xlen / 8, info);
+  if (status != 0)
+    return false;
+
+  entry_value = xlen == 32 ? bfd_getl32 (packet)
+			    : bfd_getl64 (packet); 
+
+  info->target = entry_value;
+  (*info->fprintf_styled_func) (info->stream, dis_style_register, "index %u # ", index);
+  (*info->print_address_func) (info->target, info);
+  return true;
+}
 /* Get Zcmp reg_list field.  */
 
 static void
@@ -906,7 +993,8 @@ print_insn_args (const char *oparg, insn_t l, bfd_vma pc, disassemble_info *info
 		case 'I':
 		  print (info->stream, dis_style_address_offset,
 			 "%" PRIu64, EXTRACT_ZCMT_INDEX (l));
-		  break;
+		  print_jvt_index (info, EXTRACT_ZCMT_INDEX (l));
+                  break;
 		default:
 		  goto undefined_modifier;
 		}
@@ -1108,7 +1196,7 @@ riscv_disassemble_insn (bfd_vma memaddr,
 
       init = true;
     }
-
+    
   insnlen = riscv_insn_length (word);
 
   /* RISC-V instructions are always little-endian.  */
@@ -1138,7 +1226,21 @@ riscv_disassemble_insn (bfd_vma memaddr,
 	  Elf_Internal_Ehdr *ehdr = elf_elfheader (info->section->owner);
 	  xlen = ehdr->e_ident[EI_CLASS] == ELFCLASS64 ? 64 : 32;
 	}
+    if (pd->jvt_base 
+		&& (pd->jvt_end > pd->jvt_base + 255 * (xlen / 8)))
+	    pd->jvt_end = pd->jvt_base + 255 * (xlen / 8);
 
+      /* Dump jump table entries.  */
+      if (riscv_subset_supports (&riscv_rps_dis, "zcmt")
+	  && pd->jvt_base != 0
+	  && pd->jvt_base != (bfd_vma)-1
+	  && memaddr >= pd->jvt_base
+	  && memaddr < pd->jvt_end
+	  && print_jvt_entry_value (info, memaddr))
+	{
+	  info->bytes_per_chunk = xlen / 8;
+	  return xlen / 8;
+	}
       /* If arch has the Zfinx extension, replace FPR with GPR.  */
       if (riscv_subset_supports (&riscv_rps_dis, "zfinx"))
 	riscv_fpr_names = riscv_gpr_names;
@@ -1519,11 +1621,15 @@ static bool
 riscv_init_disasm_info (struct disassemble_info *info)
 {
   int i;
+  asymbol *sym;
+  bfd_vma sym_val;
 
   struct riscv_private_data *pd =
 	xcalloc (1, sizeof (struct riscv_private_data));
   pd->gp = 0;
   pd->print_addr = 0;
+  pd->jvt_base = 0;
+  pd->jvt_end = 0;
   for (i = 0; i < (int) ARRAY_SIZE (pd->hi_addr); i++)
     pd->hi_addr[i] = -1;
   pd->to_print_addr = false;
@@ -1533,11 +1639,51 @@ riscv_init_disasm_info (struct disassemble_info *info)
     {
       asymbol *sym = info->symtab[i];
       if (strcmp (bfd_asymbol_name (sym), RISCV_GP_SYMBOL) == 0)
+        {
+        pd->gp = bfd_asymbol_value (sym);
+        pd->has_gp = true;
+        }
+      /* Read the address of table jump entries.  */
+      else if (strcmp (bfd_asymbol_name (sym),
+		       RISCV_TABLE_JUMP_BASE_SYMBOL) == 0)
+	    pd->jvt_base = bfd_asymbol_value (sym);
+    }
+
+    /* Find jump table section.  */
+  if (info->section && info->section->owner && info->section->owner->sections)
+    {
+        
+      asection *p = info->section->owner->sections;
+      const char *LD_JVT_SEC_NAME = TABLE_JUMP_SEC_NAME;
+      const char *LLD_JVT_SEC_NAME = ".riscv.jvt";
+      while (p)
 	{
-	  pd->gp = bfd_asymbol_value (sym);
-	  pd->has_gp = true;
+	  if (0 == strcmp (p->name, LD_JVT_SEC_NAME)
+	      || 0 == strcmp (p->name, LLD_JVT_SEC_NAME))
+	    {
+	      pd->jvt_start = p->vma;
+	      pd->jvt_end = p->vma + p->size;
+	      break;
+	    }
+	  p = p->next;
 	}
     }
+  /* Calculate the closest symbol from jvt base to determine the size of
+     table jump entry section.  */
+  if (pd->jvt_base != 0 && pd->jvt_end == 0)
+    {
+      for (i = 0; i < info->symtab_size; i++)
+	{
+	  sym_val = bfd_asymbol_value (info->symtab[i]);
+	  if (sym_val > pd->jvt_base && sym_val < pd->jvt_end)
+	    pd->jvt_end = sym_val;
+	}
+    }
+
+  if (pd->jvt_base == 0 || pd->jvt_end == 0)
+    pd->jvt_start = pd->jvt_end = 0;
+  if (pd->jvt_base != 0 && pd->jvt_start < pd->jvt_base)
+    pd->jvt_start = pd->jvt_base;
 
   info->private_data = pd;
   return true;
