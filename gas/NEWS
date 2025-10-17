@@ -25,6 +25,8 @@ Changes in 2.44:
 
 * On x86 emulation support (for secondary targets) was dropped.
 
+* Add support for RISC-V privileged version 1.13.
+
 * Add support for RISC-V standard extensions,
   Zicfiss v1.0, Zicfilp v1.0, Zcmp v1.0 (cm.mva01s and cm.mvsa01 instructions),
   Zcmt v1.0, Smrnmi v1.0, S[sm]dbltrp v1.0 and S[sm]ctr v1.0 (replaced the
