@@ -17,6 +17,8 @@
   CORE-V (xcvbitmanip, xcvsimd) extensions with version 1.0 and more SiFive
   extensions (xsfvqmaccdod, xsfvqmaccqoq and xsfvfnrclipxfqf).
 
+* Add support for RISC-V privileged version 1.13.
+
 Changes in 2.43:
 
 * Add support for LoongArch .option for fine-grained control of assembly
