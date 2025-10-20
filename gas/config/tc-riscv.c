@@ -2269,6 +2269,11 @@ riscv_xlcz_addibne_2 (struct riscv_cl_insn *insn,
             insn_loc = frag_more (0) - frag_now->fr_literal;
             offset = insn_loc - label_loc;
 
+            if(offset > 1023)
+            {
+                printf("addibne bne offset is %d\n", (int)offset);
+                return FALSE; 
+            }
 	    return TRUE;   
 	}
 	else
