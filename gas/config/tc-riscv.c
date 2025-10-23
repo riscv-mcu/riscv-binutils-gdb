@@ -37,6 +37,7 @@
 #include <limits.h>
 
 int md_flag_idx = 0;
+int no_addibne_flag = 0;
 extern char is_c_file_flag;
 static bool use_insn_combiner(void);
 static void release_cached_insn(int start);
@@ -311,6 +312,7 @@ struct riscv_set_options
   int pic; /* Generate position-independent code.  */
   int rvc; /* Generate RVC code.  */
   int relax; /* Emit relocs the linker is allowed to relax.  */
+  int addibne; /* Xxlcz subext addibne instruction */
   int arch_attr; /* Emit architecture and privileged elf attributes.  */
   int csr_check; /* Enable the CSR checking.  */
 };
@@ -320,6 +322,7 @@ static struct riscv_set_options riscv_opts =
   0, /* pic */
   0, /* rvc */
   1, /* relax */
+  1, /* addibne */
   DEFAULT_RISCV_ATTR, /* arch_attr */
   0, /* csr_check */
 };
@@ -2198,7 +2201,7 @@ append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
 /* Return TRUE if instruction combiner is available.  */
 static bool use_insn_combiner(void)
 {
-  return riscv_subset_supports (&riscv_rps_as, "xxlczbri") && (xlen == 32) && (bool)is_c_file_flag;
+  return riscv_subset_supports (&riscv_rps_as, "xxlczbri") && (xlen == 32) && (bool)is_c_file_flag && !no_addibne_flag;
 }
 
 /* Cache an instruction when it passes check function */
@@ -2271,7 +2274,7 @@ riscv_xlcz_addibne_2 (struct riscv_cl_insn *insn,
 
             if(offset > 1023)
             {
-                printf("addibne bne offset is %d\n", (int)offset);
+                as_warn (_("addibne bne offset is %d\n"), (int)offset);
                 return FALSE; 
             }
 	    return TRUE;   
@@ -5217,6 +5220,8 @@ enum options
   OPTION_MABI,
   OPTION_RELAX,
   OPTION_NO_RELAX,
+  OPTION_ADDIBNE,
+  OPTION_NO_ADDIBNE,
   OPTION_ARCH_ATTR,
   OPTION_NO_ARCH_ATTR,
   OPTION_CSR_CHECK,
@@ -5237,6 +5242,8 @@ const struct option md_longopts[] =
   {"mabi", required_argument, NULL, OPTION_MABI},
   {"mrelax", no_argument, NULL, OPTION_RELAX},
   {"mno-relax", no_argument, NULL, OPTION_NO_RELAX},
+  {"maddibne", no_argument, NULL, OPTION_ADDIBNE},
+  {"mno-addibne", no_argument, NULL, OPTION_NO_ADDIBNE},
   {"march-attr", no_argument, NULL, OPTION_ARCH_ATTR},
   {"mno-arch-attr", no_argument, NULL, OPTION_NO_ARCH_ATTR},
   {"mcsr-check", no_argument, NULL, OPTION_CSR_CHECK},
@@ -5305,6 +5312,15 @@ md_parse_option (int c, const char *arg)
 
     case OPTION_NO_RELAX:
       riscv_opts.relax = false;
+      break;
+    
+    case OPTION_ADDIBNE:
+      riscv_opts.addibne = true;
+      break;
+
+    case OPTION_NO_ADDIBNE:
+      riscv_opts.addibne = false;
+      no_addibne_flag = 1;
       break;
 
     case OPTION_ARCH_ATTR:
@@ -5844,6 +5860,13 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     riscv_opts.relax = true;
   else if (strcmp (name, "norelax") == 0)
     riscv_opts.relax = false;
+  else if (strcmp (name, "addibne") == 0)
+    riscv_opts.addibne = true;
+  else if (strcmp (name, "noaddibne") == 0)
+  {
+    no_addibne_flag = 1;
+    riscv_opts.addibne = false;
+  }
   else if (strcmp (name, "csr-check") == 0)
     riscv_opts.csr_check = true;
   else if (strcmp (name, "no-csr-check") == 0)
@@ -5866,6 +5889,7 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
+      no_addibne_flag = 1;
       s = XNEW (struct riscv_option_stack);
       s->next = riscv_opts_stack;
       s->options = riscv_opts;
@@ -5877,6 +5901,7 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
+      no_addibne_flag = 0;
       s = riscv_opts_stack;
       if (s == NULL)
 	as_bad (_(".option pop with no .option push"));
@@ -6351,6 +6376,8 @@ RISC-V options:\n\
   -mabi=ABI                   set the RISC-V ABI\n\
   -mrelax                     enable relax (default)\n\
   -mno-relax                  disable relax\n\
+  -maddibne                   enable addibne (default)\n\
+  -mno-addibne                disable addibne\n\
   -march-attr                 generate RISC-V arch attribute\n\
   -mno-arch-attr              don't generate RISC-V arch attribute\n\
   -mcsr-check                 enable the csr ISA and privilege spec version checks\n\
@@ -6680,7 +6707,7 @@ s_riscv_attribute (int ignored ATTRIBUTE_UNUSED)
   int tag = obj_elf_vendor_attribute (OBJ_ATTR_PROC);
   unsigned old_xlen;
   obj_attribute *attr;
-
+  
   if(use_insn_combiner())
   {
     init_insn_combiner();
