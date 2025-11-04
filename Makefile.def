@@ -56,10 +56,9 @@ host_modules= { module= gmp; lib_path=.libs; bootstrap=true;
 		no_install= true;
 		// none-*-* disables asm optimizations, bootstrap-testing
 		// the compiler more thoroughly.
-	        host="none-${host_vendor}-${host_os}";
 		// gmp's configure will complain if given anything
 		// different from host for target.
-	        target="none-${host_vendor}-${host_os}"; };
+	        target="${host_alias}"; };
 host_modules= { module= mpfr; lib_path=src/.libs; bootstrap=true;
 		extra_configure_flags='--disable-shared @extra_mpfr_configure_flags@ @host_libs_picflag@';
 		extra_make_flags='AM_CFLAGS="-DNO_ASM"';
