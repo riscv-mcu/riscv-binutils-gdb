@@ -1648,7 +1648,10 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
 	  s->contents = (unsigned char *) ELFNN_DYNAMIC_INTERPRETER;
 	}
     }
-    
+
+
+    zcmt_flag = htab->params->auto_zcmt;
+
     if(zcmt_flag)
     {
         /* create symbol "__jvt_base$". */
