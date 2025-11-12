@@ -34,6 +34,8 @@ struct riscv_elf_params
   bool relax_gp;
   /* Whether to check if SUB_ULEB128 relocation has non-zero addend.  */
   bool check_uleb128;
+  /* Whether compiler-generated options for ZCMT instructions  */
+  bool auto_zcmt;
 };
 
 extern void riscv_elf32_set_options (struct bfd_link_info *,

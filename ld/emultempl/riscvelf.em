@@ -26,7 +26,7 @@ fragment <<EOF
 #include "elfxx-riscv.h"
 
 static struct riscv_elf_params params = { .relax_gp = 1,
-					  .check_uleb128 = 0};
+					  .check_uleb128 = 0, .auto_zcmt = 1,};
 EOF
 
 # Define some shell vars to insert bits of code into the standard elf
@@ -36,6 +36,8 @@ PARSE_AND_LIST_LONGOPTS=${PARSE_AND_LIST_LONGOPTS}'
     { "no-relax-gp", no_argument, NULL, OPTION_NO_RELAX_GP },
     { "check-uleb128", no_argument, NULL, OPTION_CHECK_ULEB128 },
     { "no-check-uleb128", no_argument, NULL, OPTION_NO_CHECK_ULEB128 },
+    { "auto-zcmt", no_argument, NULL, OPTION_AUTO_ZCMT },
+    { "no-auto-zcmt", no_argument, NULL, OPTION_NO_AUTO_ZCMT },
 '
 
 PARSE_AND_LIST_OPTIONS=${PARSE_AND_LIST_OPTIONS}'
@@ -43,6 +45,8 @@ PARSE_AND_LIST_OPTIONS=${PARSE_AND_LIST_OPTIONS}'
   fprintf (file, _("  --no-relax-gp               Don'\''t perform GP relaxation\n"));
   fprintf (file, _("  --check-uleb128             Check if SUB_ULEB128 has non-zero addend\n"));
   fprintf (file, _("  --no-check-uleb128          Don'\''t check if SUB_ULEB128 has non-zero addend\n"));
+  fprintf (file, _("  --auto-zcmt                 Automated ZCMT instruction configuration\n"));
+  fprintf (file, _("  --no-auto-zcmt              Don'\''t automated ZCMT instruction configuration\n"));
 '
 
 PARSE_AND_LIST_ARGS_CASES=${PARSE_AND_LIST_ARGS_CASES}'
@@ -60,6 +64,14 @@ PARSE_AND_LIST_ARGS_CASES=${PARSE_AND_LIST_ARGS_CASES}'
 
     case OPTION_NO_CHECK_ULEB128:
       params.check_uleb128 = 0;
+      break;
+    
+    case OPTION_AUTO_ZCMT:
+      params.auto_zcmt = 1;
+      break;
+
+    case OPTION_NO_AUTO_ZCMT:
+      params.auto_zcmt = 0;
       break;
 '
 
