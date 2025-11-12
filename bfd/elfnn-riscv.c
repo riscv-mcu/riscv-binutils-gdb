@@ -1649,10 +1649,7 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
 	}
     }
 
-
-    zcmt_flag = htab->params->auto_zcmt;
-
-    if(zcmt_flag)
+    if (zcmt_flag && htab->params->auto_zcmt)
     {
         /* create symbol "__jvt_base$". */
         struct elf_link_hash_entry *jvt_sym = elf_link_hash_lookup (
@@ -1673,6 +1670,10 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
         {
             set_table_jump = 1;
         }
+    }
+    else
+    {
+        zcmt_flag = 0;
     }
 
   /* Set up .got offsets for local syms, and space for local dynamic
