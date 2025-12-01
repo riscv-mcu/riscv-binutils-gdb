@@ -593,8 +593,9 @@ error_is_running (void)
 static void
 ensure_not_running (void)
 {
-  if (inferior_thread ()->state == THREAD_RUNNING)
-    error_is_running ();
+//    if (inferior_thread ()->state == THREAD_RUNNING)
+//      error_is_running ();
+    return;
 }
 
 void

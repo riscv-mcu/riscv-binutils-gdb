@@ -376,9 +376,10 @@ record_full_is_used (void)
 bool
 record_full_is_replaying ()
 {
-  auto target = dynamic_cast<record_full_target *>
-		  (current_inferior ()->target_at (record_stratum));
-  return target != nullptr && RECORD_FULL_IS_REPLAY;
+//   auto target = dynamic_cast<record_full_target *>
+// 		  (current_inferior ()->target_at (record_stratum));
+//   return target != nullptr && RECORD_FULL_IS_REPLAY;
+    return 1;
 }
 
 

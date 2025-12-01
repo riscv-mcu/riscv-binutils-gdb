@@ -10126,9 +10126,9 @@ remote_target::putpkt_binary (const char *buf, int cnt)
       && target_is_async_p ()
       && rs->waiting_for_stop_reply)
     {
-      error (_("Cannot execute this command while the target is running.\n"
-	       "Use the \"interrupt\" command to stop the target\n"
-	       "and then try again."));
+    //   error (_("Cannot execute this command while the target is running.\n"
+	//        "Use the \"interrupt\" command to stop the target\n"
+	//        "and then try again."));
     }
 
   /* Copy the packet into buffer BUF2, encapsulating it
