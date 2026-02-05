@@ -4544,7 +4544,7 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
 		  switch (*++oparg)
 		    {
 		    case 'i':
-		      my_getExpression (imm_expr, asarg, false);
+		      my_getExpression (imm_expr, asarg);
 		      check_absolute_expr (ip, imm_expr, false);
 		      if (imm_expr->X_add_number > 31
 			  || imm_expr->X_add_number == 0
