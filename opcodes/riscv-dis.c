@@ -39,6 +39,9 @@
 
 /* Current XLEN for the disassembler.  */
 static unsigned xlen = 0;
+/* 缓存JVT信息，用于GDB反汇编场景 */
+static bfd_vma cached_jvt_base = 0;
+static asection *cached_jvt_sec = NULL;
 
 /* Default ISA specification version (constant as of now).  */
 static enum riscv_spec_class default_isa_spec = ISA_SPEC_CLASS_DRAFT - 1;
@@ -239,42 +242,56 @@ print_jvt_index (disassemble_info *info, unsigned int index)
   bfd_byte packet[8] = { 0 };
   struct riscv_private_data *pd = info->private_data;
 
+  /* 如果JVT base未初始化，使用全局缓存的JVT信息 */
+  if (pd->jvt_base == 0)
+    {
+      pd->jvt_base = cached_jvt_base;
+      if (cached_jvt_sec)
+        {
+          pd->jvt_start = cached_jvt_sec->vma;
+          pd->jvt_end = cached_jvt_sec->vma + cached_jvt_sec->size;
+        }
+
+      /* 如果还是找不到，直接返回 */
+      if (pd->jvt_base == 0)
+        return false;
+    }
   memaddr = pd->jvt_base + index * (xlen / 8);
   status = (*info->read_memory_func) (memaddr, packet, xlen / 8, info);
-  if (status != 0)
+  if (status != 0 && pd->jvt_start != 0)
     {
       /* Try to read directly from table jump section.  */
       static asection *section = NULL;
-      static bfd_vma bias = 0;
       static bool no_more_try = false;
       if (!section && !no_more_try)
 	{
-	  section = bfd_get_section_by_name (info->section->owner,
+        if(info->section != NULL)
+        {
+          section = bfd_get_section_by_name (info->section->owner,
 					     TABLE_JUMP_SEC_NAME);
-	  /* If not found, try symbol "_JVT_BASE_".  */
-	  if (section == NULL)
-	    {
-	      /* TODO: find the existed API to do this.  */
-	      int i;
-	      for (i = 0; i < info->symtab_size; i++)
-		{
-		  if (0 == strcmp ("_JVT_BASE_", info->symtab[i]->name))
-		    {
-		      section = info->symtab[i]->section;
-		      bias = info->symtab[i]->value;
-		      break;
-		    }
-		}
-	    }
+        }
+        else
+        {
+          /* 从_JVT_BASE_符号获取section */
+          int i;
+          for (i = 0; i < info->symtab_size; i++)
+            {
+              if (0 == strcmp ("_JVT_BASE_", info->symtab[i]->name))
+                {
+                  section = info->symtab[i]->section;
+                  break;
+                }
+            }
+        }
 	  /* Lookup once only.  */
 	  if (section == NULL)
 	    no_more_try = true;
 	}
       if (section)
 	{
-	  int off = pd->jvt_base + index * (xlen/8) - pd->jvt_start;
+	  bfd_vma off = pd->jvt_base + index * (xlen/8) - section->vma;
 	  if (bfd_get_section_contents (section->owner, section, packet,
-					off + bias, (xlen / 8)))
+					off, (xlen / 8)))
 	    status = 0;
 	}
     }
@@ -1653,7 +1670,6 @@ static bool
 riscv_init_disasm_info (struct disassemble_info *info)
 {
   int i;
-  asymbol *sym;
   bfd_vma sym_val;
 
   struct riscv_private_data *pd =
@@ -1666,6 +1682,7 @@ riscv_init_disasm_info (struct disassemble_info *info)
     pd->hi_addr[i] = -1;
   pd->to_print_addr = false;
   pd->has_gp = false;
+  asection *jvt_sec = NULL;
 
   for (i = 0; i < info->symtab_size; i++)
     {
@@ -1678,13 +1695,17 @@ riscv_init_disasm_info (struct disassemble_info *info)
       /* Read the address of table jump entries.  */
       else if (strcmp (bfd_asymbol_name (sym),
 		       RISCV_TABLE_JUMP_BASE_SYMBOL) == 0)
+      {
 	    pd->jvt_base = bfd_asymbol_value (sym);
+        /* 优先从_JVT_BASE_符号直接获取所在的section，兼容gdb模式 */
+        if (!jvt_sec)
+          jvt_sec = bfd_asymbol_section(sym);
+      }
     }
 
     /* Find jump table section.  */
-  if (info->section && info->section->owner && info->section->owner->sections)
+  if (!jvt_sec && info->section && info->section->owner && info->section->owner->sections)
     {
-        
       asection *p = info->section->owner->sections;
       const char *LD_JVT_SEC_NAME = TABLE_JUMP_SEC_NAME;
       const char *LLD_JVT_SEC_NAME = ".riscv.jvt";
@@ -1693,12 +1714,25 @@ riscv_init_disasm_info (struct disassemble_info *info)
 	  if (0 == strcmp (p->name, LD_JVT_SEC_NAME)
 	      || 0 == strcmp (p->name, LLD_JVT_SEC_NAME))
 	    {
-	      pd->jvt_start = p->vma;
-	      pd->jvt_end = p->vma + p->size;
+          jvt_sec = p;
 	      break;
 	    }
 	  p = p->next;
 	}
+    }
+
+  /* 初始化jvt_start和jvt_end */
+  if (jvt_sec)
+    {
+      pd->jvt_start = jvt_sec->vma;
+      pd->jvt_end = jvt_sec->vma + jvt_sec->size;
+    }
+  /* 如果没找到，使用缓存的JVT信息（GDB场景） */
+  else if (cached_jvt_sec)
+    {
+      pd->jvt_base = cached_jvt_base;
+      pd->jvt_start = cached_jvt_sec->vma;
+      pd->jvt_end = cached_jvt_sec->vma + cached_jvt_sec->size;
     }
   /* Calculate the closest symbol from jvt base to determine the size of
      table jump entry section.  */
@@ -1802,6 +1836,37 @@ riscv_get_disassembler (bfd *abfd)
 						  &default_priv_spec);
 	  default_arch = attr[Tag_RISCV_arch].s;
 	}
+
+      /* 查找并缓存JVT信息，用于GDB反汇编场景 */
+      cached_jvt_base = 0;
+      cached_jvt_sec = NULL;
+
+      /* 先找_JVT_BASE_符号 */
+      long symcount = bfd_get_symcount(abfd);
+      asymbol **syms = bfd_get_outsymbols(abfd);
+      if (symcount > 0 && syms)
+        {
+          long i;
+          for (i = 0; i < symcount; i++)
+            {
+              if (strcmp(bfd_asymbol_name(syms[i]), "_JVT_BASE_") == 0)
+                {
+                  cached_jvt_base = bfd_asymbol_value(syms[i]);
+                  cached_jvt_sec = bfd_asymbol_section(syms[i]);
+                  break;
+                }
+            }
+        }
+
+      /* 如果没找到符号，直接找JVT段 */
+      if (!cached_jvt_sec)
+        {
+          cached_jvt_sec = bfd_get_section_by_name(abfd, TABLE_JUMP_SEC_NAME);
+          if (!cached_jvt_sec)
+            cached_jvt_sec = bfd_get_section_by_name(abfd, ".riscv.jvt");
+          if (cached_jvt_sec)
+            cached_jvt_base = cached_jvt_sec->vma;
+        }
     }
 
   riscv_release_subset_list (&riscv_subsets);
