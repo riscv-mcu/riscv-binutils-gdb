@@ -196,6 +196,8 @@ static bfd*
 riscv_get_last_bfd (struct bfd_link_info *info)
 {
   bfd *abfd = info->input_bfds;
+  if (!abfd)
+    return NULL;
   while (abfd->link.next)
     abfd = abfd->link.next;
   return abfd;
@@ -242,12 +244,15 @@ riscv_elf_after_check_relocs (void)
 
     riscv_table_jump_htab_t *tjhtab = htab->table_jump_htab;
       abfd = riscv_get_last_bfd (&link_info);
-      flags = TABLE_SEC_FLGS;
-      tjhtab->tablejump_sec_owner = abfd;
-      /* Since we'll adjust the table size in "riscv_elf_execit_build_itable",
-	 it is okay to set the size to the maximum here.  */
-      tjhtab->tablejump_sec = riscv_elf_create_target_section (&link_info,
-	abfd, TABLE_JUMP_SEC_NAME, "_JVT_BASE_", 4*512, 6, flags);
+      if (abfd)
+	{
+	  flags = TABLE_SEC_FLGS;
+	  tjhtab->tablejump_sec_owner = abfd;
+	  /* Since we'll adjust the table size in "riscv_elf_execit_build_itable",
+	     it is okay to set the size to the maximum here.  */
+	  tjhtab->tablejump_sec = riscv_elf_create_target_section (&link_info,
+	    abfd, TABLE_JUMP_SEC_NAME, "_JVT_BASE_", 4*512, 6, flags);
+	}
     after_check_relocs_default ();
 }
 EOF
