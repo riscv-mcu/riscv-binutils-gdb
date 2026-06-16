@@ -1893,11 +1893,18 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
       if (s->output_section == NULL)
 	return false;
 
-      if (!_bfd_generic_link_add_one_symbol (
-	    info, output_bfd, RISCV_TABLE_JUMP_BASE_SYMBOL, BSF_GLOBAL, s,
-	    (bfd_vma) 0, (const char *) NULL, true,
-	    get_elf_backend_data (output_bfd)->collect, &bh))
-	return false;
+      /* Only create the symbol if it doesn't already exist (e.g. from
+	 a linker script PROVIDE).  */
+      bh = bfd_link_hash_lookup (info->hash, RISCV_TABLE_JUMP_BASE_SYMBOL,
+				 false, false, false);
+      if (bh == NULL)
+	{
+	  if (!_bfd_generic_link_add_one_symbol (
+		info, output_bfd, RISCV_TABLE_JUMP_BASE_SYMBOL, BSF_GLOBAL, s,
+		(bfd_vma) 0, (const char *) NULL, true,
+		get_elf_backend_data (output_bfd)->collect, &bh))
+	    return false;
+	}
     }
 
 
