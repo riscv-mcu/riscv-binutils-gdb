@@ -6033,6 +6033,12 @@ _bfd_riscv_relax_section (bfd *abfd, asection *sec,
 		relax_func = _bfd_riscv_jvt_record;
 	      else
 		continue;
+	      /* Skip if not paired with R_RISCV_RELAX (i.e. .option norelax).  */
+	      if (i == sec->reloc_count - 1
+		  || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
+		  || rel->r_offset != (rel + 1)->r_offset)
+		continue;
+	      i++;
 	      *again = true;
 	    }
 	  else if (info->relax_trip == JVT_PROFILING_DETERMINE)
@@ -6042,6 +6048,12 @@ _bfd_riscv_relax_section (bfd *abfd, asection *sec,
 		relax_func = _bfd_riscv_jvt_mark;
 	      else
 		continue;
+	      /* Skip if not paired with R_RISCV_RELAX (i.e. .option norelax).  */
+	      if (i == sec->reloc_count - 1
+		  || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
+		  || rel->r_offset != (rel + 1)->r_offset)
+		continue;
+	      i++;
 	    }
 	}
     else if (info->relax_pass == RELAX_PASS_SHORTEN_LUI_CALL_TRREL_PCREL)
