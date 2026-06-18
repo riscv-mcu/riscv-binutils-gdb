@@ -39,9 +39,6 @@
 
 /* Current XLEN for the disassembler.  */
 static unsigned xlen = 0;
-/* 缓存JVT信息，用于GDB反汇编场景 */
-static bfd_vma cached_jvt_base = 0;
-static asection *cached_jvt_sec = NULL;
 
 /* Default ISA specification version (constant as of now).  */
 static enum riscv_spec_class default_isa_spec = ISA_SPEC_CLASS_DRAFT - 1;
@@ -64,12 +61,15 @@ struct riscv_private_data
 {
   bfd_vma gp;
   bfd_vma print_addr;
-  bfd_vma jvt_base;
-  bfd_vma jvt_start; /* real table start.  */
-  bfd_vma jvt_end;
   bfd_vma hi_addr[OP_MASK_RD + 1];
   bool to_print_addr;
   bool has_gp;
+  bool has_jvt_base;
+  asection *jvt_section;
+  bfd_byte *jvt_content;
+  bfd_size_type jvt_size;
+  /* Current XLEN for the disassembler.  */
+  unsigned xlen;
 };
 
 /* Used for mapping symbols.  */
@@ -231,105 +231,47 @@ maybe_print_address (struct riscv_private_data *pd, int base_reg, int offset,
     pd->print_addr = (bfd_vma)(uint32_t)pd->print_addr;
 }
 
-/* Print table jump index.  */
-static bool
-print_jvt_index (disassemble_info *info, unsigned int index)
+/* Set pd->xlen from ELF class if not already known.  */
+
+static void
+riscv_set_xlen_from_elf (struct riscv_private_data *pd,
+			 struct disassemble_info *info)
 {
-  bfd_vma entry_value;
-  bfd_vma memaddr;
-  int status;
+  if (pd->xlen != 0)
+    return;
 
-  bfd_byte packet[8] = { 0 };
-  struct riscv_private_data *pd = info->private_data;
-
-  /* 如果JVT base未初始化，使用全局缓存的JVT信息 */
-  if (pd->jvt_base == 0)
+  if (info->mach == bfd_mach_riscv64)
+    pd->xlen = 64;
+  else if (info->mach == bfd_mach_riscv32)
+    pd->xlen = 32;
+  else if (info->section != NULL
+	   && bfd_get_flavour (info->section->owner) == bfd_target_elf_flavour)
     {
-      pd->jvt_base = cached_jvt_base;
-      if (cached_jvt_sec)
-        {
-          pd->jvt_start = cached_jvt_sec->vma;
-          pd->jvt_end = cached_jvt_sec->vma + cached_jvt_sec->size;
-        }
-
-      /* 如果还是找不到，直接返回 */
-      if (pd->jvt_base == 0)
-        return false;
+      Elf_Internal_Ehdr *ehdr = elf_elfheader (info->section->owner);
+      pd->xlen = ehdr->e_ident[EI_CLASS] == ELFCLASS64 ? 64 : 32;
     }
-  memaddr = pd->jvt_base + index * (xlen / 8);
-  status = (*info->read_memory_func) (memaddr, packet, xlen / 8, info);
-  if (status != 0 && pd->jvt_start != 0)
-    {
-      /* Try to read directly from table jump section.  */
-      static asection *section = NULL;
-      static bool no_more_try = false;
-      if (!section && !no_more_try)
-	{
-        if(info->section != NULL)
-        {
-          section = bfd_get_section_by_name (info->section->owner,
-					     TABLE_JUMP_SEC_NAME);
-        }
-        else
-        {
-          /* 从_JVT_BASE_符号获取section */
-          int i;
-          for (i = 0; i < info->symtab_size; i++)
-            {
-              if (0 == strcmp ("_JVT_BASE_", info->symtab[i]->name))
-                {
-                  section = info->symtab[i]->section;
-                  break;
-                }
-            }
-        }
-	  /* Lookup once only.  */
-	  if (section == NULL)
-	    no_more_try = true;
-	}
-      if (section)
-	{
-	  bfd_vma off = pd->jvt_base + index * (xlen/8) - section->vma;
-	  if (bfd_get_section_contents (section->owner, section, packet,
-					off, (xlen / 8)))
-	    status = 0;
-	}
-    }
-  if (status != 0)
-    return false;
+}
 
-  entry_value = xlen == 32 ? bfd_getl32 (packet) : bfd_getl64 (packet);
+/* Try to print target address of cm.jalt and cm.jt.  */
 
-  pd->print_addr = (bfd_vma)(uint32_t)entry_value;
+static void
+maybe_print_jvt_address (struct riscv_private_data *pd, unsigned int index)
+{
+  if (!pd->has_jvt_base || pd->jvt_section == NULL || pd->jvt_content == NULL
+      || pd->xlen == 0)
+    return;
+
+  bfd_size_type entry_size = pd->xlen / 8;
+  bfd_size_type offset = entry_size * (bfd_size_type) index;
+  if (index > (ZCMT_TOTAL_ENTRIES - 1)
+      || offset + entry_size > pd->jvt_size)
+    return;
+
+  bfd_byte *packet = pd->jvt_content + offset;
+
   pd->to_print_addr = true;
-
-  return true;
+  pd->print_addr = bfd_get_bits (packet, pd->xlen, false);
 }
-
-/* Print table jump entry value.  */
-
-static bool
-print_jvt_entry_value (disassemble_info *info, bfd_vma memaddr)
-{
-  bfd_vma entry_value;
-  int status;
-  struct riscv_private_data *pd = info->private_data;
-  bfd_byte packet[8] = {0};
-  unsigned index = (memaddr - pd->jvt_base) / (xlen / 8);
-
-  status = (*info->read_memory_func) (memaddr, packet, xlen / 8, info);
-  if (status != 0)
-    return false;
-
-  entry_value = xlen == 32 ? bfd_getl32 (packet)
-			    : bfd_getl64 (packet); 
-
-  info->target = entry_value;
-  (*info->fprintf_styled_func) (info->stream, dis_style_register, "index %u # ", index);
-  (*info->print_address_func) (info->target, info);
-  return true;
-}
-/* Get Zcmp reg_list field.  */
 
 static void
 print_reg_list (disassemble_info *info, insn_t l)
@@ -1026,8 +968,8 @@ print_insn_args (const char *oparg, insn_t l, bfd_vma pc, disassemble_info *info
 		case 'I':
 		  print (info->stream, dis_style_address_offset,
 			 "%" PRIu64, EXTRACT_ZCMT_INDEX (l));
-		  print_jvt_index (info, EXTRACT_ZCMT_INDEX (l));
-                  break;
+		  maybe_print_jvt_address (pd, EXTRACT_ZCMT_INDEX (l));
+          break;
 		default:
 		  goto undefined_modifier;
 		}
@@ -1259,21 +1201,7 @@ riscv_disassemble_insn (bfd_vma memaddr,
 	  Elf_Internal_Ehdr *ehdr = elf_elfheader (info->section->owner);
 	  xlen = ehdr->e_ident[EI_CLASS] == ELFCLASS64 ? 64 : 32;
 	}
-    if (pd->jvt_base 
-		&& (pd->jvt_end > pd->jvt_base + 255 * (xlen / 8)))
-	    pd->jvt_end = pd->jvt_base + 255 * (xlen / 8);
-
-      /* Dump jump table entries.  */
-      if (riscv_subset_supports (&riscv_rps_dis, "zcmt")
-	  && pd->jvt_base != 0
-	  && pd->jvt_base != (bfd_vma)-1
-	  && memaddr >= pd->jvt_base
-	  && memaddr < pd->jvt_end
-	  && print_jvt_entry_value (info, memaddr))
-	{
-	  info->bytes_per_chunk = xlen / 8;
-	  return xlen / 8;
-	}
+    riscv_set_xlen_from_elf (pd, info);
       /* If arch has the Zfinx extension, replace FPR with GPR.  */
       if (riscv_subset_supports (&riscv_rps_dis, "zfinx"))
 	riscv_fpr_names = riscv_gpr_names;
@@ -1295,10 +1223,12 @@ riscv_disassemble_insn (bfd_vma memaddr,
 	  /* Is this instruction restricted to a certain value of XLEN?  */
 	  if ((op->xlen_requirement != 0) && (op->xlen_requirement != xlen))
 	    continue;
-	  /* Is this instruction supported by the current architecture?  */
+	  /* Is this instruction supported by the current architecture?  
+            Always disassemble ZCMT instructions if __jvt_base$ is present.  */
 	  if (!all_ext
-	      && !riscv_multi_subset_supports (&riscv_rps_dis, op->insn_class))
-	    continue;
+	      && !riscv_multi_subset_supports (&riscv_rps_dis, op->insn_class)
+          && !(pd->has_jvt_base && op->insn_class == INSN_CLASS_ZCMT))
+        continue;
 
 	  /* It's a match.  */
 	  (*info->fprintf_styled_func) (info->stream, dis_style_mnemonic,
@@ -1666,23 +1596,85 @@ riscv_disassemble_data (bfd_vma memaddr ATTRIBUTE_UNUSED,
   return info->bytes_per_chunk;
 }
 
+/* DATA is the function address in jump table entry.
+   Lookup the address in symbols and print the function name.  */
+static int
+riscv_disassemble_jvt (bfd_vma memaddr, insn_t data,
+		       const bfd_byte *packet ATTRIBUTE_UNUSED,
+		       disassemble_info *info)
+{
+  struct riscv_private_data *pd = info->private_data;
+  if (pd == NULL || pd->xlen == 0)
+    return -1;
+
+  bfd_size_type entry_size = pd->xlen / 8;
+  bfd_vma offset = memaddr - info->section->vma;
+  if (offset >= pd->jvt_size)
+    return -1;
+  unsigned int idx = offset / entry_size;
+  if (idx > (ZCMT_TOTAL_ENTRIES - 1))
+    opcodes_error_handler (_("invalid jvt index: %u"), idx);
+
+  const char *inst_str;
+  if (idx <= ZCMT_JT_END)
+    inst_str = "jvt.jt";
+  else
+    inst_str = "jvt.jalt";
+
+  const char *funcname = "<unknown>";
+  for (int i = 0; i < info->symtab_size; i++)
+    {
+      bfd_vma addr = bfd_asymbol_value (info->symtab[i]);
+      if (addr == (bfd_vma) data)
+	{
+	  funcname = info->symtab[i]->name;
+	  break;
+	}
+    }
+  (*info->fprintf_styled_func) (info->stream, dis_style_text, "%s[%i]:\t%s",
+				inst_str, idx, funcname);
+  return info->bytes_per_line;
+}
+
 static bool
 riscv_init_disasm_info (struct disassemble_info *info)
 {
   int i;
-  bfd_vma sym_val;
 
   struct riscv_private_data *pd =
 	xcalloc (1, sizeof (struct riscv_private_data));
   pd->gp = 0;
   pd->print_addr = 0;
-  pd->jvt_base = 0;
-  pd->jvt_end = 0;
   for (i = 0; i < (int) ARRAY_SIZE (pd->hi_addr); i++)
     pd->hi_addr[i] = -1;
   pd->to_print_addr = false;
   pd->has_gp = false;
-  asection *jvt_sec = NULL;
+  pd->has_jvt_base = false;
+  pd->jvt_section = NULL;
+  pd->jvt_content = NULL;
+  pd->jvt_size = 0;
+
+  if (info->section != NULL)
+  {
+    bfd *abfd = info->section->owner;
+    if (abfd && bfd_get_flavour (abfd) == bfd_target_elf_flavour)
+    {
+        asection *s = bfd_get_section_by_name (abfd, TABLE_JUMP_SEC_NAME);
+        if (s != NULL && bfd_section_size (s) > 0)
+        {
+            bfd_size_type size = bfd_section_size (s);
+            bfd_byte *buf = (bfd_byte *) xmalloc (size);
+            if (bfd_get_section_contents (abfd, s, buf, 0, size))
+            {
+            pd->jvt_section = s;
+            pd->jvt_content = buf;
+            pd->jvt_size = size;
+            }
+            else
+                free (buf);
+        }
+    }
+  }
 
   for (i = 0; i < info->symtab_size; i++)
     {
@@ -1692,65 +1684,16 @@ riscv_init_disasm_info (struct disassemble_info *info)
         pd->gp = bfd_asymbol_value (sym);
         pd->has_gp = true;
         }
-      /* Read the address of table jump entries.  */
-      else if (strcmp (bfd_asymbol_name (sym),
-		       RISCV_TABLE_JUMP_BASE_SYMBOL) == 0)
-      {
-	    pd->jvt_base = bfd_asymbol_value (sym);
-        /* 优先从_JVT_BASE_符号直接获取所在的section，兼容gdb模式 */
-        if (!jvt_sec)
-          jvt_sec = bfd_asymbol_section(sym);
-      }
+        if (strcmp (bfd_asymbol_name (sym), RISCV_TABLE_JUMP_BASE_SYMBOL) == 0)
+        {
+        bfd_vma jvt_base = bfd_asymbol_value (sym);
+        if (pd->jvt_section != NULL
+            && jvt_base == bfd_section_lma (pd->jvt_section))
+            pd->has_jvt_base = true;
+        }
     }
-
-    /* Find jump table section.  */
-  if (!jvt_sec && info->section && info->section->owner && info->section->owner->sections)
-    {
-      asection *p = info->section->owner->sections;
-      const char *LD_JVT_SEC_NAME = TABLE_JUMP_SEC_NAME;
-      const char *LLD_JVT_SEC_NAME = ".riscv.jvt";
-      while (p)
-	{
-	  if (0 == strcmp (p->name, LD_JVT_SEC_NAME)
-	      || 0 == strcmp (p->name, LLD_JVT_SEC_NAME))
-	    {
-          jvt_sec = p;
-	      break;
-	    }
-	  p = p->next;
-	}
-    }
-
-  /* 初始化jvt_start和jvt_end */
-  if (jvt_sec)
-    {
-      pd->jvt_start = jvt_sec->vma;
-      pd->jvt_end = jvt_sec->vma + jvt_sec->size;
-    }
-  /* 如果没找到，使用缓存的JVT信息（GDB场景） */
-  else if (cached_jvt_sec)
-    {
-      pd->jvt_base = cached_jvt_base;
-      pd->jvt_start = cached_jvt_sec->vma;
-      pd->jvt_end = cached_jvt_sec->vma + cached_jvt_sec->size;
-    }
-  /* Calculate the closest symbol from jvt base to determine the size of
-     table jump entry section.  */
-  if (pd->jvt_base != 0 && pd->jvt_end == 0)
-    {
-      for (i = 0; i < info->symtab_size; i++)
-	{
-	  sym_val = bfd_asymbol_value (info->symtab[i]);
-	  if (sym_val > pd->jvt_base && sym_val < pd->jvt_end)
-	    pd->jvt_end = sym_val;
-	}
-    }
-
-  if (pd->jvt_base == 0 || pd->jvt_end == 0)
-    pd->jvt_start = pd->jvt_end = 0;
-  if (pd->jvt_base != 0 && pd->jvt_start < pd->jvt_base)
-    pd->jvt_start = pd->jvt_base;
-
+  pd->xlen = 0;
+  riscv_set_xlen_from_elf (pd, info);
   info->private_data = pd;
   return true;
 }
@@ -1783,8 +1726,19 @@ print_insn_riscv (bfd_vma memaddr, struct disassemble_info *info)
   last_map_state = mstate;
 
   /* Set the size to dump.  */
-  if (mstate == MAP_DATA
-      && (info->flags & DISASSEMBLE_DATA) == 0)
+  if (strcmp (info->section->name, TABLE_JUMP_SEC_NAME) == 0)
+    {
+      struct riscv_private_data *pd = info->private_data;
+      riscv_set_xlen_from_elf (pd, info);
+
+      dump_size = pd->xlen / 8;
+      info->bytes_per_chunk = dump_size;
+      info->bytes_per_line = dump_size;
+      info->endian_code = BFD_ENDIAN_LITTLE;
+      info->display_endian = BFD_ENDIAN_LITTLE;
+      riscv_disassembler = riscv_disassemble_jvt;
+    }
+  else if (mstate == MAP_DATA && (info->flags & DISASSEMBLE_DATA) == 0)
     {
       dump_size = riscv_data_length (memaddr, info);
       info->bytes_per_chunk = dump_size;
@@ -1836,39 +1790,7 @@ riscv_get_disassembler (bfd *abfd)
 						  &default_priv_spec);
 	  default_arch = attr[Tag_RISCV_arch].s;
 	}
-
-      /* 查找并缓存JVT信息，用于GDB反汇编场景 */
-      cached_jvt_base = 0;
-      cached_jvt_sec = NULL;
-
-      /* 先找_JVT_BASE_符号 */
-      long symcount = bfd_get_symcount(abfd);
-      asymbol **syms = bfd_get_outsymbols(abfd);
-      if (symcount > 0 && syms)
-        {
-          long i;
-          for (i = 0; i < symcount; i++)
-            {
-              if (strcmp(bfd_asymbol_name(syms[i]), "_JVT_BASE_") == 0)
-                {
-                  cached_jvt_base = bfd_asymbol_value(syms[i]);
-                  cached_jvt_sec = bfd_asymbol_section(syms[i]);
-                  break;
-                }
-            }
-        }
-
-      /* 如果没找到符号，直接找JVT段 */
-      if (!cached_jvt_sec)
-        {
-          cached_jvt_sec = bfd_get_section_by_name(abfd, TABLE_JUMP_SEC_NAME);
-          if (!cached_jvt_sec)
-            cached_jvt_sec = bfd_get_section_by_name(abfd, ".riscv.jvt");
-          if (cached_jvt_sec)
-            cached_jvt_base = cached_jvt_sec->vma;
-        }
-    }
-
+	}
   riscv_release_subset_list (&riscv_subsets);
   riscv_parse_subset (&riscv_rps_dis, default_arch);
   return print_insn_riscv;
@@ -2044,7 +1966,14 @@ with the -M switch (multiple options should be separated by commas):\n"));
   fprintf (stream, _("\n"));
 }
 
-void disassemble_free_riscv (struct disassemble_info *info ATTRIBUTE_UNUSED)
+void
+disassemble_free_riscv (struct disassemble_info *info)
 {
   riscv_release_subset_list (&riscv_subsets);
+  if (info != NULL && info->private_data != NULL)
+    {
+      struct riscv_private_data *pd = info->private_data;
+      free (pd->jvt_content);
+      pd->jvt_content = NULL;
+    }
 }
