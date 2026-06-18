@@ -34,8 +34,8 @@ struct riscv_elf_params
   bool relax_gp;
   /* Whether to check if SUB_ULEB128 relocation has non-zero addend.  */
   bool check_uleb128;
-  /* Whether compiler-generated options for ZCMT instructions  */
-  bool auto_zcmt;
+  /* Whether to relax code sequences for zcmt.  */
+  bool relax_zcmt;
 };
 
 extern void riscv_elf32_set_options (struct bfd_link_info *,
@@ -83,12 +83,6 @@ riscv_lookup_subset (const riscv_subset_list_t *,
 		     const char *,
 		     riscv_subset_t **);
 
-/* Get the RISC-V ELF linker hash table from a link_info structure.  */
-#define riscv_elf_hash_table(p) \
-  ((is_elf_hash_table ((p)->hash)					\
-    && elf_hash_table_id (elf_hash_table (p)) == RISCV_ELF_DATA)	\
-   ? (struct riscv_elf_link_hash_table *) (p)->hash : NULL)
-   
 typedef struct
 {
   riscv_subset_list_t *subset_list;
@@ -99,82 +93,23 @@ typedef struct
   bool check_unknown_prefixed_ext;
 } riscv_parse_subset_t;
 
-
-/* Hash table for storing table jump candidate entries.  */
-typedef struct
+/* List the relxation pass.  */
+enum riscv_relax_pass
 {
-  htab_t tbljt_htab;
-  htab_t tbljalt_htab;
-  bfd_vma *tbj_indexes;
-  asection *tablejump_sec;
-  bfd *tablejump_sec_owner;
-  /* end_idx is used to calculate size of used slots at table jump section,
-    and it is set to -1 if the profiling stage completed.  */
-  int end_idx;
-  int total_saving;
-  int tbljt_count;  /* by single entry */
-  int tbljt_count2; /* by block (8-entry) */
-  int tbljalt_count;
-  int *accumulation;
-
-  /* debug use.  */
-  int *savings;
-  const char **names;
-} riscv_table_jump_htab_t;
-
-typedef struct
-{
-  bfd_vma address;
-  unsigned int id;
-  unsigned int index;
-  unsigned int count;
-  int benefit;
-
-  /* debug use.  */
-  const char *name;
-} riscv_table_jump_htab_entry;
-
-
-enum relax_pass
-{
-  PASS_SHORTEN_ORG = 0,
-  PASS_ZCMT_TABLE_JUMP_COLLECT,
-  PASS_ZCMT_TABLE_JUMP_APPLY,
-  PASS_RELAX_JUMP,
-  PASS_ALIGN_ORG,
+  RELAX_PASS_TABLE_JUMP_PROFILING,
+  RELAX_PASS_SHORTEN_LUI_CALL_TRREL_PCREL,
+  RELAX_PASS_CAN_BE_DISABLED = RELAX_PASS_SHORTEN_LUI_CALL_TRREL_PCREL,
+  RELAX_PASS_ALIGNMENT,
+  RELAX_PASS_END,
 };
 
-struct riscv_elf_link_hash_table
+/* Trips for jvt profiling relaxation pass.  */
+enum jvt_profiling_trip
 {
-  struct elf_link_hash_table elf;
-
-  /* Various options and other info passed from the linker.  */
-  struct riscv_elf_params *params;
-
-  /* Short-cuts to get to dynamic linker sections.  */
-  asection *sdyntdata;
-
-  /* The max alignment of output sections.  */
-  bfd_vma max_alignment;
-
-  /* The max alignment of output sections in [gp-2K, gp+2K) range.  */
-  bfd_vma max_alignment_for_gp;
-
-  /* Used by local STT_GNU_IFUNC symbols.  */
-  htab_t loc_hash_table;
-  void * loc_hash_memory;
-
-  /* The index of the last unused .rel.iplt slot.  */
-  bfd_vma last_iplt_index;
-
-  /* The data segment phase, don't relax the section
-     when it is exp_seg_relro_adjust.  */
-  int *data_segment_phase;
-
-  /* Relocations for variant CC symbols may be present.  */
-  int variant_cc;
-
-  riscv_table_jump_htab_t *table_jump_htab;
+  JVT_PROFILING_RECORD_SYM,
+  JVT_PROFILING_RANK,
+  JVT_PROFILING_DETERMINE,
+  JVT_PROFILING_TRIM,
 };
 
 extern bool

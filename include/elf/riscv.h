@@ -98,9 +98,6 @@ START_RELOC_NUMBERS (elf_riscv_reloc_type)
   /* XLCZ */
   RELOC_NUMBER (R_RISCV_XL_BMRK_BRANCH, 66)
   RELOC_NUMBER (R_RISCV_XL_ADDIBNE_BRANCH, 67)
-
-  /* Zcmt Specific Relocation.  */
-  RELOC_NUMBER (R_RISCV_TABLE_JUMP, 226)
 END_RELOC_NUMBERS (R_RISCV_max)
 
 /* Internal relocations used exclusively by the relaxation pass.  */
@@ -110,6 +107,7 @@ END_RELOC_NUMBERS (R_RISCV_max)
 #define R_RISCV_GPREL_S (R_RISCV_max + 3)
 #define R_RISCV_TPREL_I (R_RISCV_max + 4)
 #define R_RISCV_TPREL_S (R_RISCV_max + 5)
+#define R_RISCV_TABLE_JUMP (R_RISCV_max + 6)
 
 /* Processor specific flags for the ELF header e_flags field.  */
 
@@ -136,10 +134,11 @@ END_RELOC_NUMBERS (R_RISCV_max)
 
 /* The name of the global pointer symbol.  */
 #define RISCV_GP_SYMBOL "__global_pointer$"
-/* Zcmt table jump symbol.  */
+
 #define RISCV_TABLE_JUMP_BASE_SYMBOL "__jvt_base$"
 
 #define TABLE_JUMP_SEC_NAME ".riscv.jvt"
+
 /* Processor specific dynamic array tags.  */
 #define DT_RISCV_VARIANT_CC (DT_LOPROC + 1)
 

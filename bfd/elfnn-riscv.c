@@ -27,6 +27,7 @@
 #include "libbfd.h"
 #include "bfdlink.h"
 #include "genlink.h"
+#include "hashtab.h"
 #include "elf-bfd.h"
 #include "elfxx-riscv.h"
 #include "elf/riscv.h"
@@ -38,14 +39,6 @@
 #define CHAR_BIT 8
 #endif
 
-/* debug use */
-#define ZCMT_PRINT_TABLE_JUMP_ENTRIES 0
-
-static int zcmt_flag = 0;
-
-static set_table_jump = 0;
-
-static int zcmt_frist_init = 0;
 
 /* True if dynamic relocation is needed.  If we are creating a shared library,
    and this is a reloc against a global symbol, or a non PC relative reloc
@@ -212,6 +205,84 @@ elfNN_riscv_mkobject (bfd *abfd)
 #include "elf/common.h"
 #include "elf/internal.h"
 
+/* Per-slot data for JVT entries.  */
+typedef struct
+{
+  unsigned int benefit;
+  unsigned int symndx;
+  bfd *input_bfd;
+  const char *name;
+} riscv_jvt_slot_t;
+
+/* Hash table for storing table jump candidate entries.  */
+typedef struct
+{
+  /* Hash tables for cm.jt and cm.jalt. They records all possible
+     entries and will be ranked to put most beneficial ones into jvt
+     section.  */
+  htab_t jt_htab;
+  htab_t jalt_htab;
+
+  /* Array of addresses that will be put into jvt section.  */
+  uintNN_t *jvt_addrs;
+
+  asection *jvt_sec;
+  bfd *jvt_sec_owner;
+
+  /* end_idx is used to calculate size of used slots at table jump section,
+     and it is set to -1 if the profiling stage completed.  */
+  int end_idx;
+  unsigned int total_benefits;
+
+  /* Unified slot array for ranked JVT entries.  */
+  riscv_jvt_slot_t *slots;
+} riscv_jvt_htab_t;
+
+typedef struct
+{
+  unsigned int index;
+
+  /* Record input_bfd and symbol index so that we can distinguish local
+   functions in different input bfds.  */
+  bfd *input_bfd;
+  unsigned long symndx;
+
+  unsigned int benefit;
+  const char *name;
+} riscv_jvt_htab_entry;
+
+struct riscv_elf_link_hash_table
+{
+  struct elf_link_hash_table elf;
+
+  /* Various options and other info passed from the linker.  */
+  struct riscv_elf_params *params;
+
+  /* Short-cuts to get to dynamic linker sections.  */
+  asection *sdyntdata;
+
+  /* The max alignment of output sections.  */
+  bfd_vma max_alignment;
+
+  /* The max alignment of output sections in [gp-2K, gp+2K) range.  */
+  bfd_vma max_alignment_for_gp;
+
+  /* Used by local STT_GNU_IFUNC symbols.  */
+  htab_t loc_hash_table;
+  void * loc_hash_memory;
+
+  /* The index of the last unused .rel.iplt slot.  */
+  bfd_vma last_iplt_index;
+
+  /* The data segment phase, don't relax the section
+     when it is exp_seg_relro_adjust.  */
+  int *data_segment_phase;
+
+  /* Relocations for variant CC symbols may be present.  */
+  int variant_cc;
+
+  riscv_jvt_htab_t *jvt_htab;
+};
 
 /* Instruction access functions. */
 #define riscv_get_insn(bits, ptr)		\
@@ -225,11 +296,17 @@ elfNN_riscv_mkobject (bfd *abfd)
    : (bits) == 64 ? bfd_putl64 (val, ptr)	\
    : (abort (), (void) 0))
 
+/* Get the RISC-V ELF linker hash table from a link_info structure.  */
+#define riscv_elf_hash_table(p) \
+  ((is_elf_hash_table ((p)->hash)					\
+    && elf_hash_table_id (elf_hash_table (p)) == RISCV_ELF_DATA)	\
+   ? (struct riscv_elf_link_hash_table *) (p)->hash : NULL)
 
 void
 riscv_elfNN_set_options (struct bfd_link_info *link_info,
 			 struct riscv_elf_params *params)
 {
+
   riscv_elf_hash_table (link_info)->params = params;
 }
 
@@ -264,6 +341,53 @@ riscv_is_insn_reloc (const reloc_howto_type *howto)
 	  && howto->dst_mask != 0
 	  && ~(howto->dst_mask | (howto->bitsize < sizeof(bfd_vma) * CHAR_BIT
 	       ? (MINUS_ONE << howto->bitsize) : (bfd_vma)0)) != 0);
+}
+
+/* Return true if the given symbol index is a local symbol.  */
+static inline bool
+riscv_is_local_symbol (Elf_Internal_Shdr *symtab_hdr, unsigned long symndx)
+{
+  /* Document:
+     https://docs.oracle.com/cd/E19683-01/816-7529/chapter6-79797/index.html
+
+     > a symbol table section's sh_info section header member holds the
+     > symbol table index for the first non-local symbol.  */
+  return symndx < symtab_hdr->sh_info;
+}
+
+static const char *
+riscv_get_symbol_name (bfd *abfd, unsigned long symndx)
+{
+  Elf_Internal_Shdr *symtab_hdr = &elf_symtab_hdr (abfd);
+  const char *name;
+
+  if (!symtab_hdr->contents)
+    return NULL;
+
+  if (symndx < symtab_hdr->sh_info)
+    {
+      /* A local symbol.  */
+      Elf_Internal_Sym *sym
+	= ((Elf_Internal_Sym *) symtab_hdr->contents + symndx);
+      name = bfd_elf_sym_name (abfd, symtab_hdr, sym, NULL);
+    }
+  else
+    {
+      struct elf_link_hash_entry *h;
+      unsigned indx = symndx - symtab_hdr->sh_info;
+      h = elf_sym_hashes (abfd)[indx];
+      while (h->root.type == bfd_link_hash_indirect
+	     || h->root.type == bfd_link_hash_warning)
+	h = (struct elf_link_hash_entry *) h->root.u.i.link;
+
+      if (h != NULL && h->type != STT_GNU_IFUNC)
+	name = h->root.root.string;
+      else
+	/* We do not handle STT_GNU_IFUNC currently.  */
+	return NULL;
+    }
+
+  return name;
 }
 
 /* PLT/GOT stuff.  */
@@ -353,6 +477,17 @@ riscv_make_plt_entry (bfd *output_bfd, bfd_vma got, bfd_vma addr,
   return true;
 }
 
+static inline bool
+riscv_is_special_symbol_name (bfd *abfd, const char *name)
+{
+  /* PR27584, local and empty symbols.  Since they are usually
+     generated for pcrel relocations.  */
+  return (!strcmp (name, "")
+	  || _bfd_elf_is_local_label_name (abfd, name)
+	  /* PR27916, mapping symbols.  */
+	  || riscv_elf_is_mapping_symbols (name));
+}
+
 /* Create an entry in an RISC-V ELF linker hash table.  */
 
 static struct bfd_hash_entry *
@@ -384,79 +519,143 @@ link_hash_newfunc (struct bfd_hash_entry *entry,
 }
 
 static hashval_t
-riscv_table_jump_htab_hash (const void *entry)
+riscv_jvt_htab_hash (const void *entry)
 {
-  const riscv_table_jump_htab_entry *e = entry;
-  return (hashval_t)(e->address >> 2);
+  const riscv_jvt_htab_entry *e = entry;
+  unsigned int id = e->input_bfd->id;
+  unsigned int symndx = e->symndx;
+  Elf_Internal_Shdr *symtab_hdr = &elf_symtab_hdr (e->input_bfd);
+
+  if (riscv_is_local_symbol (symtab_hdr, symndx))
+    {
+      /* For local symbols, use the symbol table entry index and input_bfd's id
+	 to hash (Cantor pairing function). */
+      return (id + symndx) * (id + symndx + 1) / 2 + id;
+    }
+  else
+    {
+      /* For global symbols, use the symbol name.  */
+      const char *name = riscv_get_symbol_name (e->input_bfd, symndx);
+      if (name == NULL)
+	return 0;
+      return htab_hash_string (name);
+    }
 }
 
 static int
-riscv_table_jump_htab_entry_eq (const void *entry1, const void *entry2)
+riscv_jvt_htab_entry_eq (const void *entry1, const void *entry2)
 {
-  const riscv_table_jump_htab_entry *e1 = entry1, *e2 = entry2;
-  return e1->address == e2->address;
+  const riscv_jvt_htab_entry *e1 = entry1, *e2 = entry2;
+  unsigned int symndx1 = e1->symndx, symndx2 = e2->symndx;
+  Elf_Internal_Shdr *symtab_hdr1 = &elf_symtab_hdr (e1->input_bfd),
+		    *symtab_hdr2 = &elf_symtab_hdr (e2->input_bfd);
+
+  if (riscv_is_local_symbol (symtab_hdr1, symndx1)
+      && riscv_is_local_symbol (symtab_hdr2, symndx2))
+    {
+      return (e1->input_bfd->id == e2->input_bfd->id)
+	     && (e1->symndx == e2->symndx);
+    }
+  else if (!riscv_is_local_symbol (symtab_hdr1, symndx1)
+	   && !riscv_is_local_symbol (symtab_hdr2, symndx2))
+    {
+      const char *name1 = riscv_get_symbol_name (e1->input_bfd, symndx1);
+      const char *name2 = riscv_get_symbol_name (e2->input_bfd, symndx2);
+      if (name1 == NULL || name2 == NULL)
+	return name1 == name2;
+      return (strcmp (name1, name2) == 0);
+    }
+  /* One is global and the other one is local, just return false.  */
+  return false;
 }
 
 static bool
-riscv_init_table_jump_htab (riscv_table_jump_htab_t *htab)
+riscv_init_jvt_htab (riscv_jvt_htab_t *htab)
 {
-  htab->names = bfd_zmalloc (sizeof (const char *) * 256);
-  htab->savings = bfd_zmalloc (sizeof (unsigned int) * 256);
-  htab->tbj_indexes = bfd_zmalloc (sizeof (bfd_vma) * 256);
+  htab->slots = bfd_zmalloc (sizeof (riscv_jvt_slot_t) * ZCMT_TOTAL_ENTRIES);
+  htab->jvt_addrs = bfd_zmalloc (RISCV_ELF_WORD_BYTES * ZCMT_TOTAL_ENTRIES);
+  if (htab->slots == NULL || htab->jvt_addrs == NULL)
+    return false;
+  htab->end_idx = 0;
+  htab->total_benefits = 0;
 
-  htab->tbljt_htab = htab_create (50, riscv_table_jump_htab_hash,
-			      riscv_table_jump_htab_entry_eq, free);
-  if (htab->tbljt_htab == NULL)
+  htab->jt_htab = htab_create (ZCMT_JT_NUM_ENTRIES, riscv_jvt_htab_hash,
+			       riscv_jvt_htab_entry_eq, free);
+  if (htab->jt_htab == NULL)
     return false;
 
-  htab->tbljalt_htab = htab_create (50, riscv_table_jump_htab_hash,
-			      riscv_table_jump_htab_entry_eq, free);
-  return htab->tbljalt_htab != NULL;
+  htab->jalt_htab = htab_create (ZCMT_JALT_NUM_ENTRIES, riscv_jvt_htab_hash,
+				 riscv_jvt_htab_entry_eq, free);
+  return htab->jalt_htab != NULL;
 }
 
 static void
-riscv_free_table_jump_htab (riscv_table_jump_htab_t *htab)
+riscv_free_jvt_htab (riscv_jvt_htab_t *htab)
 {
-  free (htab->names);
-  free (htab->savings);
-  free (htab->tbj_indexes);
-  htab_delete (htab->tbljt_htab);
-  htab_delete (htab->tbljalt_htab);
+  free (htab->slots);
+  free (htab->jvt_addrs);
+  if (htab->jt_htab)
+    htab_delete (htab->jt_htab);
+  if (htab->jalt_htab)
+    htab_delete (htab->jalt_htab);
 }
 
 static bool
-riscv_update_table_jump_entry (htab_t htab,
-			       bfd_vma addr,
-			       int benefit,
-			       const char *name)
+riscv_ensure_jvt_htab (struct riscv_elf_link_hash_table *htab)
 {
+  if (htab->jvt_htab != NULL)
+    return true;
 
-  static int id = 0;
-  riscv_table_jump_htab_entry search = {.address = (uintNN_t)addr};
-  riscv_table_jump_htab_entry *entry = htab_find (htab, &search);
+  htab->jvt_htab = (riscv_jvt_htab_t *) bfd_zmalloc (sizeof (*htab->jvt_htab));
+  if (htab->jvt_htab == NULL)
+    return false;
+
+  if (!riscv_init_jvt_htab (htab->jvt_htab))
+    {
+      riscv_free_jvt_htab (htab->jvt_htab);
+      free (htab->jvt_htab);
+      htab->jvt_htab = NULL;
+      return false;
+    }
+
+  return true;
+}
+
+/* Update table jump hash entry.  */
+
+static bool
+riscv_update_jvt_entry (htab_t htab, bfd *abfd, unsigned int symndx,
+			unsigned int benefit, const char *name)
+{
+  riscv_jvt_htab_entry search = {.index = 0,
+				 .input_bfd = abfd,
+				 .symndx = symndx,
+				 .benefit = 0,
+				 .name = NULL};
+
+  riscv_jvt_htab_entry *entry = htab_find (htab, &search);
 
   if (entry == NULL)
     {
-      riscv_table_jump_htab_entry **slot =
-	(riscv_table_jump_htab_entry **) htab_find_slot (
-	  htab, &search, INSERT);
+      riscv_jvt_htab_entry **slot
+	= (riscv_jvt_htab_entry **) htab_find_slot (htab, &search, INSERT);
 
       BFD_ASSERT (*slot == NULL);
 
-      *slot = (riscv_table_jump_htab_entry *) bfd_zmalloc (
-	    sizeof (riscv_table_jump_htab_entry));
+      *slot
+	= (riscv_jvt_htab_entry *) bfd_zmalloc (sizeof (riscv_jvt_htab_entry));
 
       if (*slot == NULL)
 	return false;
 
-      (*slot)->id = ++id;
-      
-      (*slot)->address = (uintNN_t)addr;
+      (*slot)->input_bfd = abfd;
+      (*slot)->symndx = symndx;
       (*slot)->benefit = benefit;
       (*slot)->name = name;
     }
   else
     entry->benefit += benefit;
+
   return true;
 }
 
@@ -524,60 +723,6 @@ riscv_elf_get_local_sym_hash (struct riscv_elf_link_hash_table *htab,
   return &ret->elf;
 }
 
-#if ZCMT_PRINT_TABLE_JUMP_ENTRIES
-static void
-print_tablejump_entries(riscv_table_jump_htab_t *table_jump_htab)
-{
-  if (table_jump_htab->tbj_indexes[0])
-    printf("cm.jt:\n");
-  for (unsigned int z = 0; z < 32 && table_jump_htab->tbj_indexes[z] != 0; z ++)
-    printf ("\tindex=%d, sym name=%s, address=%p, savings=%d\n",
-	z, table_jump_htab->names[z], (uintNN_t)table_jump_htab->tbj_indexes[z], table_jump_htab->savings[z]);
-
-  if (table_jump_htab->tbj_indexes[32])
-    printf("cm.jalt:\n");
-  for (unsigned int z = 32; z < 256 && table_jump_htab->tbj_indexes[z] != 0; z ++)
-    printf ("\tindex=%d, sym name=%s, address=%p, savings=%d\n",
-	z, table_jump_htab->names[z], (uintNN_t)table_jump_htab->tbj_indexes[z], table_jump_htab->savings[z]);
-}
-#endif
-
-static bool
-riscv_use_table_jump (struct bfd_link_info *info)
-{
-  unsigned xlen = ARCH_SIZE;
-  riscv_subset_list_t subsets;
-  bool ret;
-
-  /* If relax is disabled by user, table jump insn
-    will not be generated.  */
-  if (info->disable_target_specific_optimizations >= 1)
-  {
-    return false;
-  }
-    
-
-  if (!bfd_link_executable (info))
-    return false;
-
-  bfd *obfd = info->output_bfd;
-  obj_attribute *out_attr = elf_known_obj_attributes_proc (obfd);
-
-  memset(&subsets, 0, sizeof(riscv_subset_list_t));
-
-  riscv_parse_subset_t riscv_rps_ld_out =
-	{&subsets, _bfd_error_handler, &xlen, NULL, false, NULL, false};
-
-  if (!riscv_parse_subset (&riscv_rps_ld_out, out_attr[Tag_RISCV_arch].s))
-    return false;
-
-  ret = riscv_subset_supports (&riscv_rps_ld_out, "zcmt");
-
-  riscv_release_subset_list (&subsets);
-
-  return ret;
-}
-
 /* Destroy a RISC-V elf linker hash table.  */
 
 static void
@@ -591,13 +736,10 @@ riscv_elf_link_hash_table_free (bfd *obfd)
   if (ret->loc_hash_memory)
     objalloc_free ((struct objalloc *) ret->loc_hash_memory);
 
-  if (ret->table_jump_htab && zcmt_flag)
+    if (ret->jvt_htab)
     {
-#if ZCMT_PRINT_TABLE_JUMP_ENTRIES
-      print_tablejump_entries(ret->table_jump_htab);
-#endif
-      riscv_free_table_jump_htab (ret->table_jump_htab);
-      free (ret->table_jump_htab);
+      riscv_free_jvt_htab (ret->jvt_htab);
+      free (ret->jvt_htab);
     }
 
   _bfd_elf_link_hash_table_free (obfd);
@@ -619,16 +761,6 @@ riscv_elf_link_hash_table_create (bfd *abfd)
 				      sizeof (struct riscv_elf_link_hash_entry)))
     {
       free (ret);
-      return NULL;
-    }
-
-    ret->table_jump_htab = (riscv_table_jump_htab_t *) bfd_zmalloc (
-	  sizeof (riscv_table_jump_htab_t));
-
-    if (ret->table_jump_htab == NULL
-	    || !riscv_init_table_jump_htab(ret->table_jump_htab))
-    {
-      riscv_elf_link_hash_table_free (abfd);
       return NULL;
     }
 
@@ -850,6 +982,96 @@ bad_static_reloc (bfd *abfd, unsigned r_type, struct elf_link_hash_entry *h)
   bfd_set_error (bfd_error_bad_value);
   return false;
 }
+
+static bool
+riscv_use_jvt (struct bfd_link_info *info)
+{
+  unsigned xlen = ARCH_SIZE;
+  riscv_subset_list_t subsets;
+  enum
+  {
+    UNDETERMINED = -1,
+    NOT_USE_ZCMT = 0,
+    USE_ZCMT = 1,
+  };
+  static int cache_result = UNDETERMINED;
+  static struct bfd_link_info *cache_info = NULL;
+  struct riscv_elf_link_hash_table *htab;
+
+  if (cache_result != UNDETERMINED && cache_info == info)
+    return cache_result;
+
+  htab = riscv_elf_hash_table (info);
+  /* If relax is disabled by user or not linking executable, table jump insn
+     will not be generated.  */
+  if (info->disable_target_specific_optimizations >= 1
+      || !bfd_link_executable (info) || !htab->params->relax_zcmt)
+    {
+      cache_result = NOT_USE_ZCMT;
+      cache_info = info;
+      return cache_result;
+    }
+
+  bfd *obfd = info->output_bfd;
+  obj_attribute *out_attr = elf_known_obj_attributes_proc (obfd);
+
+  subsets.head = NULL;
+  subsets.tail = NULL;
+  subsets.arch_str = NULL;
+
+  riscv_parse_subset_t riscv_rps_ld_out
+    = {&subsets, _bfd_error_handler, &xlen, NULL, false};
+
+  if (!riscv_parse_subset (&riscv_rps_ld_out, out_attr[Tag_RISCV_arch].s))
+    {
+      cache_result = NOT_USE_ZCMT;
+      cache_info = info;
+      return cache_result;
+    }
+
+  cache_result = riscv_subset_supports (&riscv_rps_ld_out, "zcmt");
+  cache_info = info;
+  riscv_release_subset_list (&subsets);
+
+  return cache_result;
+}
+
+static bool
+riscv_elf_create_jvt_section (bfd *abfd, struct bfd_link_info *info)
+{
+  asection *sec;
+  struct riscv_elf_link_hash_table *htab;
+
+  /* Skip if no Zcmt.  */
+  if (!riscv_use_jvt (info))
+    return true;
+
+  htab = riscv_elf_hash_table (info);
+  if (!riscv_ensure_jvt_htab (htab))
+    return false;
+  sec = bfd_get_linker_section (abfd, TABLE_JUMP_SEC_NAME);
+
+  if (sec != NULL)
+    return true;
+
+  if (htab->jvt_htab->jvt_sec == NULL)
+    {
+      sec = bfd_make_section_anyway_with_flags (
+	abfd, TABLE_JUMP_SEC_NAME,
+	(SEC_ALLOC | SEC_LOAD | SEC_READONLY | SEC_HAS_CONTENTS | SEC_IN_MEMORY
+	 | SEC_KEEP | SEC_CODE));
+
+      if (sec == NULL || !bfd_set_section_alignment (sec, 6)
+	  || !bfd_set_section_size (sec, 256 * RISCV_ELF_WORD_BYTES))
+	return false;
+
+      htab->jvt_htab->jvt_sec = sec;
+      htab->jvt_htab->jvt_sec_owner = abfd;
+    }
+
+  return true;
+}
+
 
 /* Look through the relocs for a section during the first phase, and
    allocate space in the global offset table or procedure linkage
@@ -1198,6 +1420,9 @@ riscv_elf_check_relocs (bfd *abfd, struct bfd_link_info *info,
 	  break;
 	}
     }
+
+    if (!riscv_elf_create_jvt_section (abfd, info))
+        return false;
 
   return true;
 }
@@ -1630,9 +1855,11 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
   bfd *dynobj;
   asection *s;
   bfd *ibfd;
+  riscv_jvt_htab_t *jvt_htab;
 
   htab = riscv_elf_hash_table (info);
   BFD_ASSERT (htab != NULL);
+  jvt_htab = htab->jvt_htab;
   dynobj = htab->elf.dynobj;
   if (dynobj == NULL)
     return true;
@@ -1649,32 +1876,30 @@ riscv_elf_late_size_sections (bfd *output_bfd, struct bfd_link_info *info)
 	}
     }
 
-    if (zcmt_flag && htab->params->auto_zcmt)
+  struct bfd_link_hash_entry *bh = NULL;
+
+  if (riscv_use_jvt (info) && jvt_htab != NULL && jvt_htab->jvt_sec)
     {
-        /* create symbol "__jvt_base$". */
-        struct elf_link_hash_entry *jvt_sym = elf_link_hash_lookup (
-        elf_hash_table (info), RISCV_TABLE_JUMP_BASE_SYMBOL, false, false, true);
-        
-        if (!jvt_sym || jvt_sym->root.type == bfd_link_hash_undefined)
-        {
-            struct bfd_link_hash_entry *bh = NULL;
-            s = htab->table_jump_htab->tablejump_sec;
-            s = s ? s : bfd_abs_section_ptr;
-            if (!_bfd_generic_link_add_one_symbol (
-                info, output_bfd, RISCV_TABLE_JUMP_BASE_SYMBOL, BSF_GLOBAL, s,
-                (bfd_vma)0, (const char *)NULL, true,
-                get_elf_backend_data (output_bfd)->collect, &bh))
-            return false;
-        }
-        else
-        {
-            set_table_jump = 1;
-        }
+      s = jvt_htab->jvt_sec;
+
+      BFD_ASSERT (s != NULL);
+
+      s->contents = (bfd_byte *) bfd_alloc (s->owner, s->size);
+      //s->alloced = 1;
+
+      if (s->contents == NULL)
+	return false;
+
+      if (s->output_section == NULL)
+	return false;
+
+      if (!_bfd_generic_link_add_one_symbol (
+	    info, output_bfd, RISCV_TABLE_JUMP_BASE_SYMBOL, BSF_GLOBAL, s,
+	    (bfd_vma) 0, (const char *) NULL, true,
+	    get_elf_backend_data (output_bfd)->collect, &bh))
+	return false;
     }
-    else
-    {
-        zcmt_flag = 0;
-    }
+
 
   /* Set up .got offsets for local syms, and space for local dynamic
      relocs.  */
@@ -2010,14 +2235,15 @@ perform_relocation (const reloc_howto_type *howto,
       value = ENCODE_CBTYPE_IMM (value);
       break;
 
+    case R_RISCV_TABLE_JUMP:
+      return bfd_reloc_ok;
+
     case R_RISCV_RVC_JUMP:
       if (!VALID_CJTYPE_IMM (value))
 	return bfd_reloc_overflow;
       value = ENCODE_CJTYPE_IMM (value);
       break;
 
-    case R_RISCV_TABLE_JUMP:
-      return bfd_reloc_ok;
     case R_RISCV_RVC_LUI:
       if (RISCV_CONST_HIGH_PART (value) == 0)
 	{
@@ -2939,14 +3165,15 @@ riscv_elf_relocate_section (bfd *output_bfd,
 	  }
 	  break;
 
-      	case R_RISCV_TABLE_JUMP:
+	case R_RISCV_TABLE_JUMP:
 	  {
 	    bfd_vma insn = bfd_getl16 (contents + rel->r_offset);
 	    unsigned int tbl_index = EXTRACT_ZCMT_INDEX (insn);
-        
-	    htab->table_jump_htab->tbj_indexes[tbl_index] = (uintNN_t)relocation + rel->r_addend;
-	    htab->table_jump_htab->tbj_indexes[tbl_index] &= ~ (bfd_vma) 1;
-    }
+	    if (!riscv_ensure_jvt_htab (htab))
+	      return false;
+	    htab->jvt_htab->jvt_addrs[tbl_index] = relocation + rel->r_addend;
+	    htab->jvt_htab->jvt_addrs[tbl_index] &= ~(bfd_vma) 1;
+	  }
 	  break;
 
 	case R_RISCV_CALL:
@@ -4142,10 +4369,6 @@ riscv_merge_arch_attr_info (bfd *ibfd, char *in_arch, char *out_arch)
 
   merged_arch_str = riscv_arch_str (ARCH_SIZE, &merged_subsets);
 
-    if(riscv_subset_supports (&riscv_rps_ld_out, "zcmt") && !zcmt_flag)
-    {
-        zcmt_flag = 1;
-    }
   /* Release the subset lists.  */
   riscv_release_subset_list (&in_subsets);
   riscv_release_subset_list (&out_subsets);
@@ -4627,10 +4850,6 @@ _riscv_relax_delete_bytes (bfd *abfd,
   for (i = 0; i < symtab_hdr->sh_info; i++)
     {
       Elf_Internal_Sym *sym = (Elf_Internal_Sym *) symtab_hdr->contents + i;
-      if (sym == NULL)
-      {
-        break;
-      }
       if (sym->st_shndx == sec_shndx)
 	{
 	  /* If the symbol is in the range of memory we just moved, we
@@ -4756,6 +4975,229 @@ _riscv_relax_delete_immediate (bfd *abfd,
 				    link_info, p, 0, sec->size);
 }
 
+
+/*
+ Return jt jump table if rd is x0, or jalt jump table if rd is other registers.
+ */
+
+static htab_t
+riscv_get_jvt_htab (struct bfd_link_info *info, unsigned int link_reg)
+{
+  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (info);
+  riscv_jvt_htab_t *jvt_htab;
+
+  if (htab == NULL || !riscv_ensure_jvt_htab (htab))
+    return NULL;
+
+  jvt_htab = htab->jvt_htab;
+
+  if (link_reg == 0)
+    return jvt_htab->jt_htab;
+  if (link_reg == X_RA)
+    return jvt_htab->jalt_htab;
+
+  return NULL;
+}
+
+/* Record JAL or CALL in jump table hash.  */
+
+static bool
+_bfd_riscv_jvt_record (bfd *abfd, asection *sec ATTRIBUTE_UNUSED,
+		       asection *sym_sec ATTRIBUTE_UNUSED,
+		       struct bfd_link_info *link_info, Elf_Internal_Rela *rel,
+		       bfd_vma symval ATTRIBUTE_UNUSED,
+		       bfd_vma max_alignment ATTRIBUTE_UNUSED,
+		       bfd_vma reserve_size ATTRIBUTE_UNUSED,
+		       bool *again ATTRIBUTE_UNUSED,
+		       riscv_pcgp_relocs *pcgp_relocs ATTRIBUTE_UNUSED,
+		       bool undefined_weak ATTRIBUTE_UNUSED)
+{
+  bfd_byte *contents = elf_section_data (sec)->this_hdr.contents;
+  bfd_vma jal = bfd_getl32 (contents + rel->r_offset);
+  int type = ELFNN_R_TYPE (rel->r_info);
+  unsigned int rd = (jal >> OP_SH_RD) & OP_MASK_RD;
+  htab_t tbljal_htab = riscv_get_jvt_htab (link_info, rd);
+  const char *name = riscv_get_symbol_name (abfd, ELFNN_R_SYM (rel->r_info));
+  unsigned long r_symndx = ELFNN_R_SYM (rel->r_info);
+
+  if (tbljal_htab == NULL || name == NULL
+      || riscv_is_special_symbol_name (abfd, name))
+    return true;
+
+  unsigned int benefit = 0;
+  if (type == R_RISCV_CALL || type == R_RISCV_CALL_PLT)
+    benefit = (4 + 4) - 2; /* AUIPC + JALR -> CM.[JT,JALT].  */
+  else if (type == R_RISCV_JAL)
+    benefit = 4 - 2; /* JAL -> CM.[JT,JALT].  */
+  else
+    BFD_ASSERT (false);
+
+  return riscv_update_jvt_entry (tbljal_htab, abfd, r_symndx, benefit, name);
+}
+
+/* Relax JAL to CM.[JT,JALT].  */
+
+static bool
+_bfd_riscv_relax_jal (bfd *abfd, asection *sec ATTRIBUTE_UNUSED,
+		      asection *sym_sec ATTRIBUTE_UNUSED,
+		      struct bfd_link_info *link_info, Elf_Internal_Rela *rel,
+		      bfd_vma symval ATTRIBUTE_UNUSED,
+		      bfd_vma max_alignment ATTRIBUTE_UNUSED,
+		      bfd_vma reserve_size ATTRIBUTE_UNUSED,
+		      bool *again ATTRIBUTE_UNUSED,
+		      riscv_pcgp_relocs *pcgp_relocs ATTRIBUTE_UNUSED,
+		      bool undefined_weak ATTRIBUTE_UNUSED)
+{
+  bfd_byte *contents = elf_section_data (sec)->this_hdr.contents;
+  bfd_vma jal = bfd_getl32 (contents + rel->r_offset);
+
+  if (link_info->relax_pass == RELAX_PASS_SHORTEN_LUI_CALL_TRREL_PCREL
+      && ((jal ^ MATCH_CM_JALT) & MASK_CM_JALT) == 0)
+    {
+      rel->r_info
+	= ELFNN_R_INFO (ELFNN_R_SYM (rel->r_info), R_RISCV_TABLE_JUMP);
+      *again = true;
+      return riscv_relax_delete_bytes (abfd, sec, rel->r_offset + 2, 2,
+				       link_info, pcgp_relocs, rel);
+    }
+  return true;
+}
+
+static bfd_vma
+riscv_get_symbol_addr (bfd *input_bfd, unsigned int symndx)
+{
+  Elf_Internal_Shdr *symtab_hdr = &elf_symtab_hdr (input_bfd);
+  if (riscv_is_local_symbol (symtab_hdr, symndx))
+    {
+      if (!symtab_hdr->contents)
+	return 0;
+
+      Elf_Internal_Sym *sym
+	= ((Elf_Internal_Sym *) symtab_hdr->contents + symndx);
+      bfd_vma sec_offset
+	= sec_addr (elf_elfsections (input_bfd)[sym->st_shndx]->bfd_section);
+      return sec_offset + sym->st_value;
+    }
+  else /* global symbol */
+    {
+      struct elf_link_hash_entry *h;
+      unsigned indx = symndx - symtab_hdr->sh_info;
+      h = elf_sym_hashes (input_bfd)[indx];
+      return sec_addr (h->root.u.def.section) + h->root.u.def.value;
+    }
+}
+
+/* Iterate all jump table entris and update addresses after alignment relax
+   pass.  */
+static void
+riscv_update_jvt_addrs (struct bfd_link_info *link_info)
+{
+  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (link_info);
+  riscv_jvt_htab_t *jvt_htab = htab->jvt_htab;
+  if (jvt_htab == NULL)
+    return;
+  for (uintNN_t i = 0; i < ZCMT_TOTAL_ENTRIES; i++)
+    {
+      riscv_jvt_slot_t *slot = &jvt_htab->slots[i];
+      if (slot->benefit != 0)
+	{
+	  bfd_vma addr = riscv_get_symbol_addr (slot->input_bfd, slot->symndx);
+	  if (addr != 0)
+	    jvt_htab->jvt_addrs[i] = addr;
+	}
+    }
+}
+
+typedef struct
+{
+  riscv_jvt_htab_t *htab;
+  unsigned int start;
+  unsigned int end;
+} riscv_jvt_args;
+
+static int
+riscv_ranking_jvt (void **entry_ptr, void *_arg)
+{
+  const riscv_jvt_htab_entry *entry = *entry_ptr;
+  riscv_jvt_args *arg = _arg;
+  riscv_jvt_slot_t *slots = arg->htab->slots;
+
+  /* Search insert position using binary search (descending order).  */
+  unsigned int left = arg->start;
+  unsigned int right = arg->end + 1;
+
+  while (left < right)
+    {
+      unsigned int mid = (left + right) / 2;
+      if (slots[mid].benefit == entry->benefit)
+	{
+	  left = mid;
+	  break;
+	}
+      else if (slots[mid].benefit == 0 || slots[mid].benefit < entry->benefit)
+	right = mid;
+      else
+	left = mid + 1;
+    }
+
+  /* Shift slots to make room for the new entry.  */
+  for (unsigned int idx = arg->end; idx > left; idx--)
+    slots[idx] = slots[idx - 1];
+
+  if (left <= arg->end)
+    {
+      slots[left].benefit = entry->benefit;
+      slots[left].name = entry->name;
+      slots[left].input_bfd = entry->input_bfd;
+      slots[left].symndx = entry->symndx;
+    }
+
+  return true;
+}
+
+static bool
+riscv_record_jvt_index (htab_t htab, riscv_jvt_args *args)
+{
+  unsigned int idx;
+  riscv_jvt_htab_t *jvt_htab = args->htab;
+  riscv_jvt_slot_t *slots = jvt_htab->slots;
+  riscv_jvt_htab_entry *entry = NULL;
+
+  for (idx = args->start; idx <= args->end && slots[idx].benefit != 0; idx++)
+    {
+      riscv_jvt_htab_entry search = {.index = 0,
+				     .input_bfd = slots[idx].input_bfd,
+				     .symndx = slots[idx].symndx,
+				     .name = NULL,
+				     .benefit = 0};
+      entry = htab_find (htab, &search);
+
+      BFD_ASSERT (entry != NULL);
+      entry->index = idx + 1;
+      jvt_htab->total_benefits += slots[idx].benefit;
+    }
+
+  /* True if there is at least one entry in table jump section.  */
+  if (entry && entry->index)
+    jvt_htab->end_idx = entry->index;
+
+  return true;
+}
+
+static bool
+riscv_jvt_profiling (riscv_jvt_htab_t *jvt_htab, riscv_jvt_args *args)
+{
+  args->start = ZCMT_JT_BEGIN, args->end = ZCMT_JT_END;
+  /* Do a ranking.  */
+  htab_traverse (jvt_htab->jt_htab, riscv_ranking_jvt, args);
+  riscv_record_jvt_index (jvt_htab->jt_htab, args);
+
+  args->start = ZCMT_JALT_BEGIN, args->end = ZCMT_JALT_END;
+  htab_traverse (jvt_htab->jalt_htab, riscv_ranking_jvt, args);
+  riscv_record_jvt_index (jvt_htab->jalt_htab, args);
+  return true;
+}
+
 /* Delete the bytes for R_RISCV_DELETE relocs.  */
 
 static bool
@@ -4815,98 +5257,52 @@ typedef bool (*relax_func_t) (bfd *, asection *, asection *,
 			      riscv_pcgp_relocs *,
 			      bool undefined_weak);
 
-static htab_t
-riscv_get_table_jump_htab (struct bfd_link_info *info, unsigned int link_reg)
-{
-  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (info);
-  riscv_table_jump_htab_t *tbj_htab = htab->table_jump_htab;
 
-  BFD_ASSERT (tbj_htab != NULL);
-
-  if (link_reg == 0)
-    return tbj_htab->tbljt_htab;
-  if (link_reg == X_RA)
-    return tbj_htab->tbljalt_htab;
-
-  return NULL;
-}
-
-static const char*
-riscv_get_symbol_name (bfd *abfd, Elf_Internal_Rela *rel)
-{
-  unsigned long r_symndx = ELFNN_R_SYM (rel->r_info);
-  Elf_Internal_Shdr *symtab_hdr = &elf_symtab_hdr (abfd);
-  const char *name;
-
-  if (!symtab_hdr->contents)
-    return NULL;
-
-  if (ELFNN_R_SYM (rel->r_info) < symtab_hdr->sh_info)
-    {
-      /* A local symbol.  */
-      Elf_Internal_Sym *sym = ((Elf_Internal_Sym *) symtab_hdr->contents
-		+ r_symndx);
-      name = bfd_elf_sym_name (abfd, symtab_hdr, sym, NULL);
-    }
-  else
-    {
-      struct elf_link_hash_entry *h;
-      unsigned indx = r_symndx - symtab_hdr->sh_info;
-      h = elf_sym_hashes (abfd)[indx];
-      while (h->root.type == bfd_link_hash_indirect
-	  || h->root.type == bfd_link_hash_warning)
-	h = (struct elf_link_hash_entry *) h->root.u.i.link;
-      if (h != NULL && h->type != STT_GNU_IFUNC)
-	name = h->root.root.string;
-      else
-	/* We do not handle STT_GNU_IFUNC currently.  */
-	return NULL;
-    }
-
-  return name;
-}
+/* Mark JAL/CALL/CALL_PLT to use table jump instructions.  */
 
 static bool
-_bfd_riscv_table_jump_mark (bfd *abfd ATTRIBUTE_UNUSED, asection *sec,
-		       asection *sym_sec ATTRIBUTE_UNUSED,
-		       struct bfd_link_info *link_info,
-		       Elf_Internal_Rela *rel,
-		       bfd_vma symval,
-		       bfd_vma max_alignment ATTRIBUTE_UNUSED,
-		       bfd_vma reserve_size ATTRIBUTE_UNUSED,
-		       bool *again ATTRIBUTE_UNUSED,
-		       riscv_pcgp_relocs *pcgp_relocs ATTRIBUTE_UNUSED,
-		       bool undefined_weak ATTRIBUTE_UNUSED)
+_bfd_riscv_jvt_mark (bfd *abfd, asection *sec,
+		     asection *sym_sec ATTRIBUTE_UNUSED,
+		     struct bfd_link_info *link_info, Elf_Internal_Rela *rel,
+		     bfd_vma symval ATTRIBUTE_UNUSED,
+		     bfd_vma max_alignment ATTRIBUTE_UNUSED,
+		     bfd_vma reserve_size ATTRIBUTE_UNUSED,
+		     bool *again ATTRIBUTE_UNUSED,
+		     riscv_pcgp_relocs *pcgp_relocs ATTRIBUTE_UNUSED,
+		     bool undefined_weak ATTRIBUTE_UNUSED)
 {
-  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (link_info);
-  riscv_table_jump_htab_t *tbj_htab = htab->table_jump_htab;
   bfd_byte *contents = elf_section_data (sec)->this_hdr.contents;
-  bfd_vma location = ELFNN_R_TYPE (rel->r_info) == R_RISCV_JAL ?
-				    (bfd_vma) (contents + rel->r_offset)
-				  : (bfd_vma) (contents + rel->r_offset + 4);
-  bfd_vma target = bfd_getl32 ((void*) location);
-  int rd = (target >> OP_SH_RD) & OP_MASK_RD;
-  htab_t tbljal_htab = riscv_get_table_jump_htab (link_info, rd);
-  
-    int type = ELFNN_R_TYPE (rel->r_info);
-  BFD_ASSERT (type == R_RISCV_JAL || type == R_RISCV_CALL || type == R_RISCV_CALL_PLT);
-  /* Check if it uses a valid link register. */
+  int type = ELFNN_R_TYPE (rel->r_info);
+  bfd_byte *jump_inst_location = NULL;
+
+  if (type == R_RISCV_JAL)
+    jump_inst_location = contents + rel->r_offset;
+  else if (type == R_RISCV_CALL || type == R_RISCV_CALL_PLT)
+    jump_inst_location = contents + rel->r_offset + 4;
+  else /* We only relax JAL/CALL/CALL_PLT.  */
+    BFD_ASSERT (false);
+
+  bfd_vma jump_inst = bfd_getl32 (jump_inst_location);
+  int rd = (jump_inst >> OP_SH_RD) & OP_MASK_RD;
+  htab_t tbljal_htab = riscv_get_jvt_htab (link_info, rd);
+
+  /* Check if it uses a valid link register.  */
   if (tbljal_htab == NULL)
     return true;
- 
-  riscv_table_jump_htab_entry search = {.address = (uintNN_t)symval};
-  riscv_table_jump_htab_entry *entry = htab_find (tbljal_htab, &search);
-  bool is_jump = (rd == 0);
-  BFD_ASSERT ((rd == 0) || (rd == X_RA));
-  bool has_cmjalt = tbj_htab->tbljalt_count > 0;
-  unsigned int limit = is_jump ? 1 + 0 + tbj_htab->tbljt_count
-			       : 1 + 32 + tbj_htab->tbljalt_count;
 
-  /* entry->index == 0 when the entry is not used as a table jump entry. */
- if (entry != NULL && entry->index > 0 && entry->index < limit)
+  unsigned long r_symndx = ELFNN_R_SYM (rel->r_info);
+
+  riscv_jvt_htab_entry search = {.index = 0,
+				 .input_bfd = abfd,
+				 .symndx = r_symndx,
+				 .benefit = 0,
+				 .name = NULL};
+  riscv_jvt_htab_entry *entry = htab_find (tbljal_htab, &search);
+
+  /* entry->index == 0 when the entry is not used as a table jump entry.  */
+  if (entry != NULL && entry->index > 0)
     {
-      int index = entry->index - 1;
-          target = MATCH_CM_JALT | ENCODE_ZCMT_INDEX (index);
+      bfd_vma target = MATCH_CM_JALT | ENCODE_ZCMT_INDEX (entry->index - 1);
       bfd_putl32 (target, contents + rel->r_offset);
     }
   return true;
@@ -4929,14 +5325,25 @@ _bfd_riscv_relax_call (bfd *abfd, asection *sec, asection *sym_sec,
   bool near_zero = (symval + RISCV_IMM_REACH / 2) < RISCV_IMM_REACH;
   bfd_vma auipc, jalr;
   int rd, r_type, len = 4, rvc = elf_elfheader (abfd)->e_flags & EF_RISCV_RVC;
-bool is_table_jump = (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT
-			|| link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_APPLY);
+
+    auipc = bfd_getl32 (contents + rel->r_offset);
+    jalr = bfd_getl32 (contents + rel->r_offset + 4);
+
+  /* Relax a table jump instruction that is marked.  */
+  if (((auipc ^ MATCH_CM_JALT) & MASK_CM_JALT) == 0)
+    {
+      rel->r_info
+	= ELFNN_R_INFO (ELFNN_R_SYM (rel->r_info), R_RISCV_TABLE_JUMP);
+      *again = true;
+      return riscv_relax_delete_bytes (abfd, sec, rel->r_offset + 2, 6,
+				       link_info, pcgp_relocs, rel);
+    }
+
       /* If the call crosses section boundaries, an alignment directive could
 	 cause the PC-relative offset to later increase, so we need to add in the
 	 max alignment of any section inclusive from the call to the target.
 	 Otherwise, we only need to use the alignment of the current section.  */
-  if (!zcmt_flag || !is_table_jump)
-  {
+
       if (VALID_JTYPE_IMM (foff))
 	{
 	  if (sym_sec->output_section == sec->output_section
@@ -4946,59 +5353,18 @@ bool is_table_jump = (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT
 	}
 
       /* See if this function call can be shortened.  */
-      if (!VALID_JTYPE_IMM (foff) && !(!bfd_link_pic (link_info) && near_zero))
+    if (!VALID_JTYPE_IMM (foff) && !(!bfd_link_pic (link_info) && near_zero)
+      && link_info->relax_pass != RELAX_PASS_TABLE_JUMP_PROFILING)
 	return true;
 
       /* Shorten the function call.  */
       BFD_ASSERT (rel->r_offset + 8 <= sec->size);
 
-      auipc = bfd_getl32 (contents + rel->r_offset);
-      jalr = bfd_getl32 (contents + rel->r_offset + 4);
       rd = (jalr >> OP_SH_RD) & OP_MASK_RD;
       rvc = rvc && VALID_CJTYPE_IMM (foff);
 
 
-    }
-    else
-    {
-      auipc = bfd_getl32 (contents + rel->r_offset);
-      jalr = bfd_getl32 (contents + rel->r_offset + 4);
-      rd = (jalr >> OP_SH_RD) & OP_MASK_RD;
-      rvc = rvc && VALID_CJTYPE_IMM (foff);
 
-     /* Table jump profiling stage. It will be moved out of the relax_call function. */
-      if (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT)
-	{
-	  /* Early stop to prevent _bfd_riscv_relax_call to delete bytes in pass 0.  */
-	  if (link_info->relax_trip != 0)
-	    return true;
-
-	  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (link_info);
-	  htab_t tbljal_htab = riscv_get_table_jump_htab (link_info, rd);
-	  const char *name = riscv_get_symbol_name (abfd, rel);
-	  int benefit = 8 - 2; /* auipc + jalr => cm.jalt */
-
-	  if (tbljal_htab == NULL
-	      || name == NULL
-	      || (benefit == 0))
-	    return true;
-
-	  return riscv_update_table_jump_entry (tbljal_htab, symval, benefit, name);
-	}
-
-    /* Relax a table jump instruction that is marked. */
-    if (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_APPLY)
-	{
-	  if (((auipc ^ MATCH_CM_JT) & MASK_CM_JALT) == 0)
-	    {
-	      rel->r_info = ELFNN_R_INFO (ELFNN_R_SYM (rel->r_info), R_RISCV_TABLE_JUMP);
-	      *again = true;
-	      return _riscv_relax_delete_bytes (abfd, sec, rel->r_offset + 2, 6,
-						link_info, pcgp_relocs, 0, sec->size);
-	    }
-	  return true;
-	}
-}
 
   /* C.J exists on RV32 and RV64, but C.JAL is RV32-only.  */
   rvc = rvc && (rd == 0 || (rd == X_RA && ARCH_SIZE == 32));
@@ -5035,78 +5401,6 @@ bool is_table_jump = (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT
 }
 
 
-static bool
-_bfd_riscv_relax_jump (bfd *abfd, asection *sec, asection *sym_sec,
-		       struct bfd_link_info *link_info,
-		       Elf_Internal_Rela *rel,
-		       bfd_vma symval,
-		       bfd_vma max_alignment,
-		       bfd_vma reserve_size ATTRIBUTE_UNUSED,
-		       bool *again,
-		       riscv_pcgp_relocs *pcgp_relocs,
-		       bool undefined_weak ATTRIBUTE_UNUSED,
-		       bool rvc)
-{
-  if (!rvc)
-    return true;
-
-  bfd_byte *contents = elf_section_data (sec)->this_hdr.contents;
-  bfd_vma foff = symval - (sec_addr (sec) + rel->r_offset);
-  int rd, r_type;
-
-  bfd_vma jal = bfd_getl32 (contents + rel->r_offset);
-  rd = (jal >> OP_SH_RD) & OP_MASK_RD;
-
-  if (true)
-    {
-      /* If the call crosses section boundaries, fixed sections or alignment
-	 directive could casue the PC-relative offset to later increase.  */
-      /* table jump has no such limitation.  */
-
-      /* If the call crosses section boundaries, an alignment directive could
-	 cause the PC-relative offset to later increase, so we need to add in the
-	 max alignment of any section inclusive from the call to the target.
-	 Otherwise, we only need to use the alignment of the current section.  */
-      if (VALID_CJTYPE_IMM (foff))
-	{
-	  if (sym_sec->output_section == sec->output_section
-	      && sym_sec->output_section != bfd_abs_section_ptr)
-	    max_alignment = (bfd_vma) 1 << sym_sec->output_section->alignment_power;
-	  foff += ((bfd_signed_vma) foff < 0 ? -max_alignment : max_alignment);
-	}
-
-      /* See if this function call can be shortened.  */
-      if (!VALID_CJTYPE_IMM (foff))
-	return true;
-
-      /* Shorten the function call.  */
-      BFD_ASSERT (rel->r_offset + 4 <= sec->size);
-    }
-
-  /* C.J exists on RV32 and RV64, but C.JAL is RV32-only.  */
-  rvc = (rd == 0 || (rd == X_RA && ARCH_SIZE == 32));
-
-  if (rvc)
-    {
-      /* Relax to C.J[AL] rd, addr.  */
-      r_type = R_RISCV_RVC_JUMP;
-      jal = (rd == 0) ? MATCH_C_J : MATCH_C_JAL;
-    }
-  else
-    {
-      return true;
-    }
-
-  /* Replace the R_RISCV_JAL reloc.  */
-  rel->r_info = ELFNN_R_INFO (ELFNN_R_SYM (rel->r_info), r_type);
-  /* Replace the JAL.  */
-  riscv_put_insn (8 * 2, jal, contents + rel->r_offset);
-
-  /* Delete unnecessary bytes.  */
-  *again = true;
-  return riscv_relax_delete_bytes (abfd, sec, rel->r_offset + 2, 2,
-				   link_info, pcgp_relocs, rel + 1);
-}
 /* Traverse all output sections and return the max alignment.
 
    If gp is zero, then all the output section alignments are
@@ -5122,6 +5416,11 @@ _bfd_riscv_get_max_alignment (asection *sec, bfd_vma gp)
   for (o = sec->output_section->owner->sections; o != NULL; o = o->next)
     {
       bool valid = true;
+      /* Exclude table jump section because it is not affecting the
+	 alignment.   */
+      if (strcmp (o->name, TABLE_JUMP_SEC_NAME) == 0)
+	continue;
+
       if (gp
 	  && !(VALID_ITYPE_IMM (sec_addr (o) - gp)
 	       || VALID_ITYPE_IMM (sec_addr (o) + o->size - gp)))
@@ -5515,232 +5814,9 @@ _bfd_riscv_relax_pc (bfd *abfd ATTRIBUTE_UNUSED,
 
   return true;
 }
-static bool
-_bfd_riscv_record_jal (bfd *abfd,
-			 asection *sec ATTRIBUTE_UNUSED,
-			 asection *sym_sec ATTRIBUTE_UNUSED,
-			 struct bfd_link_info *link_info,
-			 Elf_Internal_Rela *rel,
-			 bfd_vma symval,
-			 bfd_vma max_alignment ATTRIBUTE_UNUSED,
-			 bfd_vma reserve_size ATTRIBUTE_UNUSED,
-			 bool *again ATTRIBUTE_UNUSED,
-			 riscv_pcgp_relocs *pcgp_relocs ATTRIBUTE_UNUSED,
-			 bool undefined_weak ATTRIBUTE_UNUSED)
-{
-  bfd_byte *contents = elf_section_data (sec)->this_hdr.contents;
-  bfd_vma jal = bfd_getl32 (contents + rel->r_offset);
-  unsigned int rd = (jal >> OP_SH_RD) & OP_MASK_RD;
-  htab_t tbljal_htab = riscv_get_table_jump_htab (link_info, rd);
-  const char *name = riscv_get_symbol_name (abfd, rel);
 
-  if (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_APPLY)
-    {
-      if (((jal ^ MATCH_CM_JT) & MASK_CM_JALT) == 0)
-	{
-	  rel->r_info = ELFNN_R_INFO (ELFNN_R_SYM (rel->r_info), R_RISCV_TABLE_JUMP);
-	  *again = true;
-	  return _riscv_relax_delete_bytes (abfd, sec,
-		  rel->r_offset + 2, 2, link_info, pcgp_relocs, 0, sec->size);
-	}
-      return true;
-    }
 
-  BFD_ASSERT (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT);
 
-  if (tbljal_htab == NULL
-      || name == NULL
-      || (link_info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT && link_info->relax_trip > 0)
-      || link_info->relax_pass > PASS_ZCMT_TABLE_JUMP_COLLECT)
-      {
-        return true;
-      }
-    
-    return riscv_update_table_jump_entry (tbljal_htab, symval, 2, name); /* j => cm.jt */
-}
-
-typedef struct
-{
-  riscv_table_jump_htab_t *htab;
-  htab_t tblj_htab;
-  unsigned int start;
-  unsigned int end;
-} riscv_table_jump_args;
-
-static int
-riscv_ranking_table_jump (void **entry_ptr, void *_arg)
-{
-  const riscv_table_jump_htab_entry *entry;
-  riscv_table_jump_args *arg;
-  riscv_table_jump_htab_t *htab;
-  int *savings;
-  const char **names;
-  bfd_vma *tbj_indexes;
-  
-  
-  entry = (const riscv_table_jump_htab_entry *) *entry_ptr;
-  arg = (riscv_table_jump_args*) _arg;
-  htab = (riscv_table_jump_htab_t *) arg->htab;
-
-  savings = htab->savings;
-  names = htab->names;
-  tbj_indexes = (bfd_vma *)htab->tbj_indexes;
-
-  /* search insert position and rank. */
-  unsigned int left = arg->start;
-  unsigned int right = arg->end + 1;
-
-  while (left < right)
-    {
-      unsigned int mid = (left + right) / 2;
-
-      /* `entry->benefit != 0` helps prioritize entries with a zero benefit.
-	This is useful when the option --zcmt-force-table-jump is used.  */
-      if (savings[mid] == entry->benefit && entry->benefit != 0)
-	{
-	  riscv_table_jump_htab_entry search = {.address = tbj_indexes[mid]};
-	  riscv_table_jump_htab_entry *e = htab_find (arg->tblj_htab, &search);
-
-	  if (entry->id > e->id)
-	    left = mid + 1;
-	  else
-	    {
-	      if (right == mid)
-		break;
-	      right = mid;
-	    }
-	}
-      else if (savings[mid] == 0
-	  || savings[mid] < entry->benefit)
-        right = mid;
-      else
-        left = mid + 1;
-    }
-
-  for (unsigned int idx = arg->end; idx > left; idx--)
-    {
-      tbj_indexes[idx] = tbj_indexes[idx-1];
-      savings[idx] = savings[idx-1];
-      names[idx] = names[idx-1];
-    }
-
-  if (left <= arg->end)
-    {
-      tbj_indexes[left] = entry->address;
-      savings[left] = entry->benefit;
-      names[left] = entry->name;
-    }
-
-  return true;
-}
-
-/* trim off no-gain collections.  */
-static void
-riscv_estimate_table_jump_optimal_count (riscv_table_jump_args *args)
-{
-  unsigned int i;
-  riscv_table_jump_htab_t *tbj_htab = args->htab;
-  int *acc = tbj_htab->accumulation;
-  int *sav = tbj_htab->savings;
-  int block = 64 / RISCV_ELF_WORD_BYTES; /* entry count per 64-bytes.  */
-  int entry_size = 6;
-
-  if (args->start == 0)
-    { /* tbljt */
-      /* by single entry */
-      for (i = args->start; i < args->end; i++)
-	{
-	  if (sav[i] <= entry_size)
-	    break;
-	}
-      tbj_htab->tbljt_count = i - args->start;
-
-      /* by block entries */
-      for (i = args->start; i < args->end; i += block)
-	{
-	  int gain = acc[i + block - 1];
-	  if (i > args->start)
-	    gain -= acc[i - 1];
-	  int cost = entry_size * block;
-	  if (gain <= cost)
-	    break;
-	}
-      tbj_htab->tbljt_count2 = i - args->start;
-    }
-  else
-    { /* tbljalt */
-      /* by single entry */
-      for (i = args->start; i < args->end; i++)
-	{
-	  if (sav[i] <= entry_size)
-	    break;
-	}
-      tbj_htab->tbljalt_count = i - args->start;
-    }
-}
-
-/* estimate total benefits and accumulated ones.  */
-static bool
-riscv_record_table_jump_index (htab_t htab, riscv_table_jump_args *args)
-{
-  unsigned int idx;
-  riscv_table_jump_htab_t *tbj_htab = args->htab;
-  riscv_table_jump_htab_entry search;
-  riscv_table_jump_htab_entry *entry = NULL;
-
-  for (idx = args->start; idx <= args->end && tbj_htab->tbj_indexes[idx]; idx++)
-    {
-      search = (riscv_table_jump_htab_entry)
-	  {tbj_htab->tbj_indexes[idx], 0, NULL, 0};
-      entry = htab_find (htab, &search);
-
-      BFD_ASSERT (entry != NULL);
-      entry->index = idx + 1;
-      tbj_htab->total_saving += tbj_htab->savings[idx];
-    }
-
-  /* True if there is at least one entry in table jump section.  */
-  if (entry && entry->index)
-    tbj_htab->end_idx = entry->index;
-
-  return true;
-}
-
-static bool
-riscv_table_jump_profiling (riscv_table_jump_htab_t *table_jump_htab,
-    riscv_table_jump_args *args)
-{
-  int buf[256];
-  memset (buf, 0, sizeof (buf));
-  table_jump_htab->accumulation = buf;
- 
-  args->start = 0, args->end = 31; /* zc v1.0.0 rc5.7  */
-  args->tblj_htab = table_jump_htab->tbljt_htab;
-
-  /* Do a ranking. */
-  htab_traverse (table_jump_htab->tbljt_htab,
-	riscv_ranking_table_jump,
-	args);
-
-  riscv_record_table_jump_index (
-	  table_jump_htab->tbljt_htab,
-	  args);
-
-  riscv_estimate_table_jump_optimal_count (args); /* cm.jt */
-
-  args->start = 32, args->end = 255;
-  args->tblj_htab = table_jump_htab->tbljalt_htab;
-  htab_traverse (table_jump_htab->tbljalt_htab,
-	riscv_ranking_table_jump,
-	args);
-  riscv_record_table_jump_index (
-	  table_jump_htab->tbljalt_htab,
-	  args);
-  riscv_estimate_table_jump_optimal_count (args); /* cm.jalt */
-
-  table_jump_htab->accumulation = NULL;
-  return true;
-}
 
 /* Called by after_allocation to set the information of data segment
    before relaxing.  */
@@ -5754,56 +5830,13 @@ bfd_elfNN_riscv_set_data_segment_info (struct bfd_link_info *info,
 }
 
 
-static int
-riscv_get_section_contents (bfd *abfd, asection *sec,
-			    bfd_byte **contents_p, bool cache)
-{
-  /* Get the section contents.  */
-  if (elf_section_data (sec)->this_hdr.contents != NULL)
-    *contents_p = elf_section_data (sec)->this_hdr.contents;
-  else
-    {
-      if (!bfd_malloc_and_get_section (abfd, sec, contents_p))
-	return false;
-      if (cache)
-	elf_section_data (sec)->this_hdr.contents = *contents_p;
-    }
-
-  return true;
-}
-
-
-static int
-riscv_get_local_syms (const bfd *abfd, asection *sec ATTRIBUTE_UNUSED,
-		      Elf_Internal_Sym **isymbuf_p)
-{
-  Elf_Internal_Shdr *symtab_hdr;
-  symtab_hdr = &elf_tdata (abfd)->symtab_hdr;
-
-  /* Read this BFD's local symbols if we haven't done so already.  */
-  if (*isymbuf_p == NULL && symtab_hdr->sh_info != 0)
-    {
-      *isymbuf_p = (Elf_Internal_Sym *) symtab_hdr->contents;
-      if (*isymbuf_p == NULL)
-	{
-	  *isymbuf_p = bfd_elf_get_elf_syms ((bfd*)abfd, symtab_hdr,
-					     symtab_hdr->sh_info, 0,
-					     NULL, NULL, NULL);
-	  if (*isymbuf_p == NULL)
-	    return false;
-	}
-    }
-  symtab_hdr->contents = (bfd_byte *) (*isymbuf_p);
-
-  return true;
-}
 
 
 /* Relax a section.
-
-   Pass 0: Shortens code sequences for LUI/CALL/TPREL/PCREL relocs and
-	   deletes the obsolete bytes.
-   Pass 1: Which cannot be disabled, handles code alignment directives.  */
+   Pass 0: Table jump profiling
+   Pass 1: Shortens code sequences for LUI/CALL/TPREL/PCREL relocs and
+ 	   deletes the obsolete bytes.
+   Pass 2: Which cannot be disabled, handles code alignment directives.  */
 
 static bool
 _bfd_riscv_relax_section (bfd *abfd, asection *sec,
@@ -5816,41 +5849,19 @@ _bfd_riscv_relax_section (bfd *abfd, asection *sec,
   Elf_Internal_Rela *relocs;
   bool ret = false;
   unsigned int i;
-  bfd_vma max_alignment, reserve_size = 0;
+  bfd_vma max_alignment, reserve_size = 0, used_bytes, trimmed_bytes;
   riscv_pcgp_relocs pcgp_relocs;
   static asection *first_section = NULL;
+  riscv_jvt_htab_t *jvt_htab = NULL;
+  struct elf_link_hash_entry *jvt_sym;
 
   *again = false;
 
-  riscv_table_jump_htab_t *table_jump_htab = htab->table_jump_htab;
-  struct elf_link_hash_entry *jvt_sym;
-  static int is_init = 0;
-  bfd_vma used_bytes, trimmed_bytes;
 
-  if(!riscv_use_table_jump (info))
-  {
-    if(info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT || info->relax_pass == PASS_ZCMT_TABLE_JUMP_APPLY)
-    return true;
-  }
-
-  if(zcmt_flag && zcmt_frist_init == 0 && set_table_jump == 0)
-  {
-    zcmt_frist_init = 1;
-    bfd_byte *contents = NULL;
-	Elf_Internal_Sym *isym = NULL;
-	bfd *owner = htab->table_jump_htab->tablejump_sec_owner;
-	asection *tjsec = htab->table_jump_htab->tablejump_sec;
-	riscv_get_section_contents (owner, tjsec, &contents, true);
-	riscv_get_local_syms (owner, tjsec, &isym);
-  }
-
-  if (bfd_link_relocatable (info)
-      || sec->sec_flg0
-      || sec->reloc_count == 0
-      || (sec->flags & SEC_RELOC) == 0
-      || (sec->flags & SEC_HAS_CONTENTS) == 0
+  if (bfd_link_relocatable (info) || sec->sec_flg0 || sec->reloc_count == 0
+      || (sec->flags & SEC_RELOC) == 0 || (sec->flags & SEC_HAS_CONTENTS) == 0
       || (info->disable_target_specific_optimizations
-	  && info->relax_pass == 0)
+	  && info->relax_pass <= RELAX_PASS_CAN_BE_DISABLED)
       /* The exp_seg_relro_adjust is enum phase_enum (0x4),
 	 and defined in ld/ldexp.h.  */
       || *(htab->data_segment_phase) == 4)
@@ -5872,6 +5883,17 @@ _bfd_riscv_relax_section (bfd *abfd, asection *sec,
 						 info->keep_memory)))
     goto fail;
 
+    /* Read this BFD's contents if we haven't done so already.  */
+    if (!data->this_hdr.contents
+      && !bfd_malloc_and_get_section (abfd, sec, &data->this_hdr.contents))
+    goto fail;
+
+  /* Read this BFD's symbols if we haven't done so already.  */
+  if (symtab_hdr->sh_info != 0 && !symtab_hdr->contents
+      && !(symtab_hdr->contents = (unsigned char *) bfd_elf_get_elf_syms (
+	     abfd, symtab_hdr, symtab_hdr->sh_info, 0, NULL, NULL, NULL)))
+    goto fail;
+
   /* Estimate the maximum alignment for all output sections once time
      should be enough.  */
   max_alignment = htab->max_alignment;
@@ -5881,106 +5903,104 @@ _bfd_riscv_relax_section (bfd *abfd, asection *sec,
       htab->max_alignment = max_alignment;
     }
 
-if(zcmt_flag)
-{
-    /* relax_trip 0:
-     Record symbol address and expected size saving of each relocation
-     that can be replaced by table jump instructions.
+  /* relax_trip 0 / JVT_PROFILING_RECORD_SYM:
+	Record symbol address and expected size saving of each relocation
+	that can be replaced by table jump instructions.
 
-     relax_trip 1:
-     Rank the best 32 relocations to replace for cm.jt and the best 224
-     relocations for cm.jalt in terms of the total size saved.
+     relax_trip 1 / JVT_PROFILING_RANK:
+	Rank the best ZCMT_JT_NUM_ENTRIES relocations to replace for cm.jt and
+	the best ZCMT_JALT_NUM_ENTRIES relocations for cm.jalt in terms of the
+	total size saved.
 
-     relax_trip 2:
-     Check if table jump can reduce the size, and delete the whole table
-     jump section if the size will not be reduced.
+     relax_trip 2 / JVT_PROFILING_DETERMINE:
+	Check if table jump can reduce the size, and delete the whole table
+	jump section if the size will not be reduced.
+	If table jump can save size, and then we replace all targeted
+	instructions/instruction pairs (e.g. auipc+jalr) to table jump
+	instructions with the index encoded. Then add relocations to the jump
+	table.
 
-     If table jump can save size, and then we replace all targeted
-     instructions/instruction pairs(e.g. auipc+jalr) to table jump
-     instructions with the index encoded.
+     relax_trip 3 / JVT_PROFILING_TRIM:
+	Trim unused slots in the table jump section.  */
 
-     relax_trip 3: Trim unused slots in the table jump section.  */
-  if (info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT && riscv_use_table_jump (info))
+  if (info->relax_pass == RELAX_PASS_TABLE_JUMP_PROFILING
+      && riscv_use_jvt (info))
     {
-        if (info->relax_trip == 0)
-	    {
-	        if (*(htab->data_segment_phase) != 0)
-	        return true;
-	        //*again = true; /* to clean up if none collected.  */
-	    }
+      if (!riscv_ensure_jvt_htab (htab))
+	goto fail;
+      jvt_htab = htab->jvt_htab;
+
+      riscv_relax_delete_bytes = _riscv_relax_delete_immediate;
+      /* Avoid size benefits of relocations to be recorded multiple times.  */
+      if (info->relax_trip == JVT_PROFILING_RECORD_SYM
+	  && *(htab->data_segment_phase) != 0)
+	return true;
+
       /* Rank the entries, and calculate the expected total saving.  */
-        else if (info->relax_trip == 1)
-	    {
-	        *again = true;
-	        /* Profiling stage finished.  */
-	        if (table_jump_htab->end_idx != 0)
-	        return true;
+      else if (info->relax_trip == JVT_PROFILING_RANK)
+	{
+	  *again = true;
+	  /* Profiling stage finished.  */
+	  if (jvt_htab->end_idx != 0)
+	    return true;
 
-	        riscv_table_jump_args args = {.htab = table_jump_htab};
-	        /* Estimate size savings if table jump is used.  */
-	        riscv_table_jump_profiling (table_jump_htab, &args);
-	        return true;
+	  riscv_jvt_args args = {jvt_htab, 0, 0};
+	  /* Estimate size benefits if table jump is used.  */
+	  riscv_jvt_profiling (jvt_htab, &args);
+	  return true;
+	}
+
+      /* Skip generating table jump instructions if they do not help reduce
+       * code size.   */
+      else if (info->relax_trip == JVT_PROFILING_DETERMINE)
+	{
+	  /* Check if table jump can save size. Skip generating table
+	    jump instruction if not.  */
+	  if (jvt_htab->end_idx >= 0
+	      && jvt_htab->total_benefits
+		   <= (unsigned int) jvt_htab->end_idx * RISCV_ELF_WORD_BYTES
+	      && jvt_htab->jvt_sec->size > 0U)
+	    {
+	      jvt_sym = elf_link_hash_lookup (elf_hash_table (info),
+					      RISCV_TABLE_JUMP_BASE_SYMBOL,
+					      false, false, true);
+	      jvt_sym->root.u.def.section = bfd_abs_section_ptr;
+	      return riscv_relax_delete_bytes (jvt_htab->jvt_sec->owner,
+					       jvt_htab->jvt_sec, 0,
+					       jvt_htab->jvt_sec->size, info,
+					       NULL, NULL);
 	    }
-        /* Skip generating table jump instructions if they do not help reduce code size.   */
-        else if (info->relax_trip == 2)
-	    {
-	        /* Check if table jump can save size. Skip generating table
-	            jump instruction if not.  */
 
-            bfd *owner = table_jump_htab->tablejump_sec_owner;
-	        asection *tjsec = table_jump_htab->tablejump_sec;
+	  else if (jvt_htab->jvt_sec->size == 0)
+	    return true;
+	  else if (jvt_htab->jvt_sec->size > 0)
+	    *again = true;
+	}
 
-	        /* Check if table jump can save size.
-	            Cleanup table jump section if not.  */
-            if (!(table_jump_htab->tbljt_count || table_jump_htab->tbljalt_count)
-	            && tjsec->size > 0)
-	        {
-	            jvt_sym = elf_link_hash_lookup (elf_hash_table (info),
-			    RISCV_TABLE_JUMP_BASE_SYMBOL,
-			    false, false, true);
-	            jvt_sym->root.u.def.section = bfd_abs_section_ptr;
-	            tjsec->alignment_power = 0; /* b27458 */
-	            tjsec->output_section->alignment_power = 0; /* b27458 */
-	            return _riscv_relax_delete_bytes (owner, tjsec, 0, tjsec->size, info, NULL, 0, tjsec->size);
-            }
-            else if (tjsec->size == 0)
-            {
-                return true;
-            }
-	        else if (tjsec->size > 0)
-            {
-                *again = true;
-            }   
-        }
-        else if (info->relax_trip == 3)
-	    {
-            riscv_table_jump_htab_t *tjhtab = table_jump_htab;
-	        int count;
-	        bfd_signed_vma t;
+      /* Trim the unused slot at the table jump section.
+	  TODO: skip generating entries if its saving is less than
+	 RISCV_ELF_WORD_BYTES. We should skip those insns at the relax trip 2
+	 without deleting bytes.  */
+      else if (info->relax_trip == JVT_PROFILING_TRIM)
+	{
+	  /* Table jump entry section is trimmed.  */
+	  if (jvt_htab->end_idx < 0)
+	    return true;
 
-	        /* Table jump entry section is trimmed.  */
-	        if (table_jump_htab->end_idx < 0)
-	            return true;
-
-            count = 32 + tjhtab->tbljalt_count;
-	        used_bytes = RISCV_ELF_WORD_BYTES * count;
-	        /* jump table section has allocated in max size statically.  */
-	        t = (bfd_signed_vma)tjhtab->tablejump_sec->size - used_bytes;
-	        BFD_ASSERT (t >= 0);
-	        trimmed_bytes = t;
-
-	        /* Trim unused slots.  */
-	        if ((trimmed_bytes > 0) &&
-	            !_riscv_relax_delete_bytes (table_jump_htab->tablejump_sec_owner,
-				table_jump_htab->tablejump_sec,
-				used_bytes, trimmed_bytes, info, NULL, 0, table_jump_htab->tablejump_sec->size))
-                    return false;
-	        /* Mark table jump profiling stage as completed.  */
-	        table_jump_htab->end_idx = -1;
-	        return true;
-	    }
+	  used_bytes = jvt_htab->end_idx * RISCV_ELF_WORD_BYTES;
+	  trimmed_bytes
+	    = (ZCMT_TOTAL_ENTRIES - jvt_htab->end_idx) * RISCV_ELF_WORD_BYTES;
+	  /* Trim unused slots.  */
+	  if (!riscv_relax_delete_bytes (jvt_htab->jvt_sec->owner,
+					 jvt_htab->jvt_sec, used_bytes,
+					 trimmed_bytes, info, NULL, NULL))
+	    return false;
+	  /* Mark table jump profiling stage as completed.  */
+	  jvt_htab->end_idx = -1;
+	  return true;
+	}
     }
-}
+
   /* Examine and consider relaxing each reloc.  */
   for (i = 0; i < sec->reloc_count; i++)
     {
@@ -5994,96 +6014,39 @@ if(zcmt_flag)
       
       relax_func = NULL;
       riscv_relax_delete_bytes = NULL;
-      if (info->relax_pass == PASS_SHORTEN_ORG)
-      {
-	  if ((type == R_RISCV_CALL
-		  || type == R_RISCV_CALL_PLT))
-          {
-            relax_func = _bfd_riscv_relax_call;
-          }
-	  else if ((type == R_RISCV_JAL))
-      {
-        relax_func = _bfd_riscv_relax_jump;
-      }
-	  else if ((type == R_RISCV_HI20
-		       || type == R_RISCV_LO12_I
-		       || type == R_RISCV_LO12_S))
-	    relax_func = _bfd_riscv_relax_lui;
-	  else if ((type == R_RISCV_TPREL_HI20
-		       || type == R_RISCV_TPREL_ADD
-		       || type == R_RISCV_TPREL_LO12_I
-		       || type == R_RISCV_TPREL_LO12_S))
-	    relax_func = _bfd_riscv_relax_tls_le;
-	  else if (!bfd_link_pic (info)
-		   && (type == R_RISCV_PCREL_HI20
-		       || type == R_RISCV_PCREL_LO12_I
-		       || type == R_RISCV_PCREL_LO12_S))
-	    relax_func = _bfd_riscv_relax_pc;
-	  else
-	    continue;
-	  riscv_relax_delete_bytes = _riscv_relax_delete_piecewise;
-
-	  /* Only relax this reloc if it is paired with R_RISCV_RELAX.  */
-	  if (i == sec->reloc_count - 1
-	      || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
-	      || rel->r_offset != (rel + 1)->r_offset)
-	    continue;
-
-	  /* Skip over the R_RISCV_RELAX.  */
-	  i++;
-      }
-      if (info->relax_pass == PASS_ZCMT_TABLE_JUMP_COLLECT)
+    
+      if (info->relax_pass == RELAX_PASS_TABLE_JUMP_PROFILING)
 	{
-        if(zcmt_flag)
-        {
-            if (!(type == R_RISCV_CALL
-		    || type == R_RISCV_CALL_PLT
-		    || type == R_RISCV_JAL))
-	            continue;
-
-	        if (info->relax_trip == 0 || info->relax_trip == 2)
-	        {
-	            if (type == R_RISCV_CALL
-		            || type == R_RISCV_CALL_PLT)
-                {
-                    relax_func = _bfd_riscv_relax_call;
-                }
-	            else if (type == R_RISCV_JAL)
-                {
-		            relax_func = _bfd_riscv_record_jal;
-                }
-	            else
-		            continue;
-
-	            /* Only relax this reloc if it is paired with R_RISCV_RELAX.  */
-	            if (i == sec->reloc_count - 1
-		            || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
-		            || rel->r_offset != (rel + 1)->r_offset)
-		            continue;
-
-	            /* Skip over the R_RISCV_RELAX.  */
-	            i++;
-
-	            *again = true;
-
-	            if (info->relax_trip == 2)
-                {
-                    relax_func = _bfd_riscv_table_jump_mark;
-                }
-		
-            }
-    }
-    else
-    {
-        if (type == R_RISCV_CALL
-	      || type == R_RISCV_CALL_PLT)
+	  if (!riscv_use_jvt (info))
+	    return true;
+	  if (info->relax_trip == JVT_PROFILING_RECORD_SYM)
+	    {
+	      if (type == R_RISCV_CALL || type == R_RISCV_CALL_PLT
+		  || type == R_RISCV_JAL)
+		relax_func = _bfd_riscv_jvt_record;
+	      else
+		continue;
+	      *again = true;
+	    }
+	  else if (info->relax_trip == JVT_PROFILING_DETERMINE)
+	    {
+	      if (type == R_RISCV_CALL || type == R_RISCV_CALL_PLT
+		  || type == R_RISCV_JAL)
+		relax_func = _bfd_riscv_jvt_mark;
+	      else
+		continue;
+	    }
+	}
+    else if (info->relax_pass == RELAX_PASS_SHORTEN_LUI_CALL_TRREL_PCREL)
+	{
+    if (type == R_RISCV_CALL || type == R_RISCV_CALL_PLT)
 	    relax_func = _bfd_riscv_relax_call;
-	  else if (type == R_RISCV_HI20
-		   || type == R_RISCV_LO12_I
+	  else if (type == R_RISCV_JAL)
+	    relax_func = _bfd_riscv_relax_jal;
+	  else if (type == R_RISCV_HI20 || type == R_RISCV_LO12_I
 		   || type == R_RISCV_LO12_S)
 	    relax_func = _bfd_riscv_relax_lui;
-	  else if (type == R_RISCV_TPREL_HI20
-		   || type == R_RISCV_TPREL_ADD
+      else if (type == R_RISCV_TPREL_HI20 || type == R_RISCV_TPREL_ADD  
 		   || type == R_RISCV_TPREL_LO12_I
 		   || type == R_RISCV_TPREL_LO12_S)
 	    relax_func = _bfd_riscv_relax_tls_le;
@@ -6097,92 +6060,28 @@ if(zcmt_flag)
 	  riscv_relax_delete_bytes = _riscv_relax_delete_piecewise;
 
 	  /* Only relax this reloc if it is paired with R_RISCV_RELAX.  */
-	  if (i == sec->reloc_count - 1
-	      || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
-	      || rel->r_offset != (rel + 1)->r_offset)
+	  if (type != R_RISCV_JAL
+	      && (i == sec->reloc_count - 1
+		  || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
+		  || rel->r_offset != (rel + 1)->r_offset))
 	    continue;
 
 	  /* Skip over the R_RISCV_RELAX.  */
-	  i++;
+	  if (type != R_RISCV_JAL)
+	    i++;
     }
-	}
-      else if (info->relax_pass == PASS_ALIGN_ORG && type == R_RISCV_ALIGN)
+      else if (info->relax_pass == RELAX_PASS_ALIGNMENT
+	       && type == R_RISCV_ALIGN)
 	{
 	  relax_func = _bfd_riscv_relax_align;
 	  riscv_relax_delete_bytes = _riscv_relax_delete_immediate;
 	}
-    else if (info->relax_pass == PASS_ZCMT_TABLE_JUMP_APPLY)
-    {
-        if ((type == R_RISCV_CALL
-		  || type == R_RISCV_CALL_PLT))
-	    relax_func = _bfd_riscv_relax_call;
-	    else if (type == R_RISCV_JAL)
-        {
-	    relax_func = _bfd_riscv_record_jal;
-        }
-	    else
-	        continue;
-
-	    /* Only relax this reloc if it is paired with R_RISCV_RELAX.  */
-	    if (i == sec->reloc_count - 1
-	      || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
-	      || rel->r_offset != (rel + 1)->r_offset)
-	    continue;
-
-	  /* Skip over the R_RISCV_RELAX.  */
-	    i++;
-    }
-
-      else if(info->relax_pass == PASS_RELAX_JUMP)
-      {
-        if (type == R_RISCV_CALL
-	      || type == R_RISCV_CALL_PLT)
-	    relax_func = _bfd_riscv_relax_call;
-	  else if (type == R_RISCV_HI20
-		   || type == R_RISCV_LO12_I
-		   || type == R_RISCV_LO12_S)
-	    relax_func = _bfd_riscv_relax_lui;
-	  else if (type == R_RISCV_TPREL_HI20
-		   || type == R_RISCV_TPREL_ADD
-		   || type == R_RISCV_TPREL_LO12_I
-		   || type == R_RISCV_TPREL_LO12_S)
-	    relax_func = _bfd_riscv_relax_tls_le;
-	  else if (!bfd_link_pic (info)
-		   && (type == R_RISCV_PCREL_HI20
-		       || type == R_RISCV_PCREL_LO12_I
-		       || type == R_RISCV_PCREL_LO12_S))
-	    relax_func = _bfd_riscv_relax_pc;
-	  else
-	    continue;
-	  riscv_relax_delete_bytes = _riscv_relax_delete_piecewise;
-
-	  /* Only relax this reloc if it is paired with R_RISCV_RELAX.  */
-	  if (i == sec->reloc_count - 1
-	      || ELFNN_R_TYPE ((rel + 1)->r_info) != R_RISCV_RELAX
-	      || rel->r_offset != (rel + 1)->r_offset)
-	    continue;
-
-	  /* Skip over the R_RISCV_RELAX.  */
-	  i++;
-      }
       else
 	continue;
 
       data->relocs = relocs;
 
-      /* Read this BFD's contents if we haven't done so already.  */
-      if (!data->this_hdr.contents
-	  && !bfd_malloc_and_get_section (abfd, sec, &data->this_hdr.contents))
-	goto fail;
 
-      /* Read this BFD's symbols if we haven't done so already.  */
-      if (symtab_hdr->sh_info != 0
-	  && !symtab_hdr->contents
-	  && !(symtab_hdr->contents =
-	       (unsigned char *) bfd_elf_get_elf_syms (abfd, symtab_hdr,
-						       symtab_hdr->sh_info,
-						       0, NULL, NULL, NULL)))
-	goto fail;
 
       /* Get the value of the symbol referred to by the reloc.  */
       if (ELFNN_R_SYM (rel->r_info) < symtab_hdr->sh_info)
@@ -6639,84 +6538,37 @@ riscv_elf_merge_symbol_attribute (struct elf_link_hash_entry *h,
     h->other |= STO_RISCV_VARIANT_CC;
 }
 
-static void
-riscv_output_map_file (bfd *abfd, struct bfd_link_info *info) 
-{
-  struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (info);
-  riscv_table_jump_htab_t *tjhtab = htab->table_jump_htab;
-  asection *sec = tjhtab->tablejump_sec;
-
-  FILE *map_file = fopen ("zcmt_info.debug", "w");
-  if (!map_file) return;
-  fprintf (map_file, "ZCMT DEBUG INFO:\n");
-
-  if (tjhtab->tbj_indexes[0])
-    fprintf(map_file,"cm.jt:\n");
-  for (unsigned int z = 0; z < 32 && tjhtab->tbj_indexes[z] != 0; z ++)
-    fprintf (map_file,"\tindex=%d, sym name=%s, address=%p, savings=%d\n",
-	z, tjhtab->names[z], (uintNN_t)tjhtab->tbj_indexes[z], tjhtab->savings[z]);
-
-  if (tjhtab->tbj_indexes[32])
-    fprintf(map_file,"cm.jalt:\n");
-  for (unsigned int z = 32; z < 256 && tjhtab->tbj_indexes[z] != 0; z ++)
-    fprintf (map_file,"\tindex=%d, sym name=%s, address=%p, savings=%d\n",
-	z, tjhtab->names[z], (uintNN_t)tjhtab->tbj_indexes[z], tjhtab->savings[z]);
-
-
-    fprintf (map_file, "\nZCMT :\n");
-    fprintf (map_file, "jvt_base$ size is %d\n", sec->size);
-     
-  fclose (map_file);
-}
 
 
 static bool
-riscv_final_link (bfd * abfd, struct bfd_link_info * info)
+riscv_final_link (bfd *abfd, struct bfd_link_info *info)
 {
   struct riscv_elf_link_hash_table *htab = riscv_elf_hash_table (info);
-  riscv_table_jump_htab_t *tjhtab = htab->table_jump_htab;
-  
-  if (!bfd_elf_final_link (abfd, info))
-    return false;
+  riscv_jvt_htab_t *jvt_htab = htab->jvt_htab;
 
-    if(zcmt_flag)
+  /* Update jump table addresses before bfd_elf_final_link because it freed
+     memory. */
+  if (riscv_use_jvt (info)
+      /* jvt_sec is not created if no relocation happened, so we
+	 need to check section pointer here.  */
+      && jvt_htab != NULL && jvt_htab->jvt_sec)
+    riscv_update_jvt_addrs (info);
+
+    if (!bfd_elf_final_link(abfd, info))
+        return false;
+
+    if (riscv_use_jvt (info) && jvt_htab != NULL && jvt_htab->jvt_sec)
     {
-        if (tjhtab->tablejump_sec
-            && tjhtab->tablejump_sec->size)
-        {
-            asection *sec = tjhtab->tablejump_sec;
-            asection *out_sec = sec->output_section;
-            uintNN_t buf[256];
+      asection *sec = jvt_htab->jvt_sec;
+      asection *out_sec = sec->output_section;
 
-            memset(buf, 0, sizeof(uintNN_t)*256);
-
-            /* reversed order cm.jt */
-            if (tjhtab->tbljalt_count == 0)
-	        {
-	            for (int i=0; i < tjhtab->tbljt_count; ++i)
-	                buf[i] = tjhtab->tbj_indexes[i];
-	        }
-            else
-	        {
-      	        int bias = 32 - tjhtab->tbljt_count;
-     
-                for (int i=0; i < tjhtab->tbljt_count; ++i)
-                {
-                    buf[i] = tjhtab->tbj_indexes[i];
-                }
-                for (int i=32; i < (32 + tjhtab->tbljalt_count); ++i)
-                    buf[i] = tjhtab->tbj_indexes[i];
-	        }       
-
-        if (!bfd_set_section_contents (abfd,
-		    out_sec,
-		    buf,
-		    (file_ptr) sec->output_offset,
-		    sec->size))
-	    return false;
+      if (!bfd_set_section_contents (abfd, out_sec, jvt_htab->jvt_addrs,
+				     (file_ptr) sec->output_offset, sec->size))
+	return false;
     }
-    //riscv_output_map_file (abfd, info);
-    }
+
+
+
   return true;
 }
 
