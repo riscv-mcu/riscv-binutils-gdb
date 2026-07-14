@@ -110,6 +110,9 @@ All available -march extensions for RISC-V:
 	zcmp                                    1.0
 	zcmt                                    1.0
 	zclsd                                   1.0
+	zpn                                     0.54
+	zprv                                    0.54
+	zpsf                                    0.54
 	shcounterenw                            1.0
 	shgatpa                                 1.0
 	shtvala                                 1.0
@@ -117,6 +120,7 @@ All available -march extensions for RISC-V:
 	shvstvala                               1.0
 	shvstvecd                               1.0
 	smaia                                   1.0
+	smcdeleg                                1.0
 	smcsrind                                1.0
 	smcntrpmf                               1.0
 	smctr                                   1.0
@@ -125,6 +129,7 @@ All available -march extensions for RISC-V:
 	smstateen                               1.0
 	smdbltrp                                1.0
 	ssaia                                   1.0
+	ssccfg                                  1.0
 	ssccptr                                 1.0
 	sscsrind                                1.0
 	sscofpmf                                1.0
@@ -169,3 +174,21 @@ All available -march extensions for RISC-V:
 	xsfvqmaccqoq                            1.0
 	xsfvqmaccdod                            1.0
 	xsfvfnrclipxfqf                         1.0
+	xxlcz                                   1.0
+	xxlczpstinc                             1.0
+	xxlczbmrk                               1.0
+	xxlczbitop                              1.0
+	xxlczslet                               1.0
+	xxlczabs                                1.0
+	xxlczmac                                1.0
+	xxlczbri                                1.0
+	xxlczbitrev                             1.0
+	xxlczgp                                 1.0
+	xxldsp                                  1.0
+	xxldspn1x                               1.0
+	xxldspn2x                               1.0
+	xxldspn3x                               1.0
+	xxlvqmacc                               1.0
+	xxlfbf                                  1.0
+	xxlvfbf                                 1.0
+	xxlvw                                   1.0
