@@ -5059,6 +5059,7 @@ void riscv_append_insn (struct riscv_cl_insn *insn, expressionS *imm_expr,
 
   if (use_insn_combiner ())
     {
+      init_insn_combiner ();
       struct riscv_combiner_matcher *matchers = insn_combiner[0]->matcher;
       unsigned idx;
     char *next_char = trim_left(input_char);
