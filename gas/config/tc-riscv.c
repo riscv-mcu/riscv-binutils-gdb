@@ -37,7 +37,8 @@
 #include <limits.h>
 
 int md_flag_idx = 0;
-int no_addibne_flag = 0;
+int no_addibne_flag = 1;
+int autogen_xxlcz_flag = 0;
 extern char is_c_file_flag;
 static bool use_insn_combiner(void);
 static void release_cached_insn(int start);
@@ -322,7 +323,7 @@ static struct riscv_set_options riscv_opts =
   0, /* pic */
   0, /* rvc */
   1, /* relax */
-  1, /* addibne */
+  0, /* addibne */
   DEFAULT_RISCV_ATTR, /* arch_attr */
   0, /* csr_check */
 };
@@ -414,6 +415,7 @@ struct riscv_option_stack
   struct riscv_option_stack *next;
   struct riscv_set_options options;
   riscv_subset_list_t *subset_list;
+  int no_addibne_flag;
 };
 
 static struct riscv_option_stack *riscv_opts_stack = NULL;
@@ -2211,7 +2213,9 @@ append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
 /* Return TRUE if instruction combiner is available.  */
 static bool use_insn_combiner(void)
 {
-  return riscv_subset_supports (&riscv_rps_as, "xxlczbri") && (xlen == 32) && (bool)is_c_file_flag && !no_addibne_flag;
+  return (riscv_subset_supports (&riscv_rps_as, "xxlczbri")
+	  && (xlen == 32) && (bool)is_c_file_flag
+	  && autogen_xxlcz_flag && !no_addibne_flag);
 }
 
 /* Cache an instruction when it passes check function */
@@ -5254,6 +5258,8 @@ enum options
   OPTION_NO_RELAX,
   OPTION_ADDIBNE,
   OPTION_NO_ADDIBNE,
+  OPTION_AUTOGEN_XXLCZ,
+  OPTION_NO_AUTOGEN_XXLCZ,
   OPTION_ARCH_ATTR,
   OPTION_NO_ARCH_ATTR,
   OPTION_CSR_CHECK,
@@ -5276,6 +5282,8 @@ const struct option md_longopts[] =
   {"mno-relax", no_argument, NULL, OPTION_NO_RELAX},
   {"maddibne", no_argument, NULL, OPTION_ADDIBNE},
   {"mno-addibne", no_argument, NULL, OPTION_NO_ADDIBNE},
+  {"mautogen-xxlcz", no_argument, NULL, OPTION_AUTOGEN_XXLCZ},
+  {"mno-autogen-xxlcz", no_argument, NULL, OPTION_NO_AUTOGEN_XXLCZ},
   {"march-attr", no_argument, NULL, OPTION_ARCH_ATTR},
   {"mno-arch-attr", no_argument, NULL, OPTION_NO_ARCH_ATTR},
   {"mcsr-check", no_argument, NULL, OPTION_CSR_CHECK},
@@ -5348,11 +5356,20 @@ md_parse_option (int c, const char *arg)
     
     case OPTION_ADDIBNE:
       riscv_opts.addibne = true;
+      no_addibne_flag = 0;
       break;
 
     case OPTION_NO_ADDIBNE:
       riscv_opts.addibne = false;
       no_addibne_flag = 1;
+      break;
+
+    case OPTION_AUTOGEN_XXLCZ:
+      autogen_xxlcz_flag = 1;
+      break;
+
+    case OPTION_NO_AUTOGEN_XXLCZ:
+      autogen_xxlcz_flag = 0;
       break;
 
     case OPTION_ARCH_ATTR:
@@ -5893,12 +5910,19 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
   else if (strcmp (name, "norelax") == 0)
     riscv_opts.relax = false;
   else if (strcmp (name, "addibne") == 0)
-    riscv_opts.addibne = true;
+    {
+      riscv_opts.addibne = true;
+      no_addibne_flag = 0;
+    }
   else if (strcmp (name, "noaddibne") == 0)
   {
     no_addibne_flag = 1;
     riscv_opts.addibne = false;
   }
+  else if (strcmp (name, "autogen-xxlcz") == 0)
+    autogen_xxlcz_flag = 1;
+  else if (strcmp (name, "no-autogen-xxlcz") == 0)
+    autogen_xxlcz_flag = 0;
   else if (strcmp (name, "csr-check") == 0)
     riscv_opts.csr_check = true;
   else if (strcmp (name, "no-csr-check") == 0)
@@ -5921,11 +5945,11 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
-      no_addibne_flag = 1;
       s = XNEW (struct riscv_option_stack);
       s->next = riscv_opts_stack;
       s->options = riscv_opts;
       s->subset_list = riscv_rps_as.subset_list;
+      s->no_addibne_flag = no_addibne_flag;
       riscv_opts_stack = s;
       riscv_rps_as.subset_list = riscv_copy_subset_list (s->subset_list);
     }
@@ -5933,7 +5957,6 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     {
       struct riscv_option_stack *s;
 
-      no_addibne_flag = 0;
       s = riscv_opts_stack;
       if (s == NULL)
 	as_bad (_(".option pop with no .option push"));
@@ -5943,6 +5966,7 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
 	  riscv_opts_stack = s->next;
 	  riscv_opts = s->options;
 	  riscv_rps_as.subset_list = s->subset_list;
+	  no_addibne_flag = s->no_addibne_flag;
 	  riscv_release_subset_list (release_subsets);
 	  free (s);
 	}
@@ -6377,8 +6401,10 @@ RISC-V options:\n\
   -mabi=ABI                   set the RISC-V ABI\n\
   -mrelax                     enable relax (default)\n\
   -mno-relax                  disable relax\n\
-  -maddibne                   enable addibne (default)\n\
-  -mno-addibne                disable addibne\n\
+  -maddibne                   enable addibne\n\
+  -mno-addibne                disable addibne (default)\n\
+  -mautogen-xxlcz             enable nuclei xxlcz autogen (addibne needs this)\n\
+  -mno-autogen-xxlcz          disable nuclei xxlcz autogen (default)\n\
   -march-attr                 generate RISC-V arch attribute\n\
   -mno-arch-attr              don't generate RISC-V arch attribute\n\
   -mcsr-check                 enable the csr ISA and privilege spec version checks\n\
