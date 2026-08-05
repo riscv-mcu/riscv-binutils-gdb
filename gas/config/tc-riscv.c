@@ -2082,19 +2082,10 @@ riscv_apply_const_reloc (bfd_reloc_code_real_type reloc_type, bfd_vma value)
    ADDRESS_EXPR is an operand of the instruction to be used with
    RELOC_TYPE.  */
 
-static void macro (struct riscv_cl_insn *, expressionS *,
-		   bfd_reloc_code_real_type *);
-
 static void
 append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
 	     bfd_reloc_code_real_type reloc_type)
 {
-  if (ip->insn_mo->pinfo == INSN_MACRO)
-    {
-      macro (ip, address_expr, &reloc_type);
-      return;
-    }
-
   dwarf2_emit_insn (0);
 
   if (reloc_type != BFD_RELOC_UNUSED)
@@ -4823,7 +4814,10 @@ md_assemble (char *str)
       return;
     }
 
-  append_insn (&insn, &imm_expr, imm_reloc);
+  if (insn.insn_mo->pinfo == INSN_MACRO)
+    macro (&insn, &imm_expr, &imm_reloc);
+  else
+    append_insn (&insn, &imm_expr, imm_reloc);
 }
 
 const char *
