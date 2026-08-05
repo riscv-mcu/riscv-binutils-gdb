@@ -36,12 +36,6 @@
 #include <stdint.h>
 #include <limits.h>
 
-int md_flag_idx = 0;
-int no_addibne_flag = 1;
-int autogen_xxlcz_flag = 0;
-extern char is_c_file_flag;
-static bool use_insn_combiner(void);
-static void release_cached_insn(int start);
 /* Information about an instruction, including its format, operands
    and fixups.  */
 struct riscv_cl_insn
@@ -173,44 +167,6 @@ struct riscv_ip_error
 #define DEFAULT_RISCV_PRIV_SPEC "1.11"
 #endif
 
-typedef bool (*riscv_combine_check) (struct riscv_cl_insn *insn, expressionS *imm_expr,
-	const bfd_reloc_code_real_type reloc_type);
-
-typedef bool (*riscv_combine_avail) (void);
-
-/* A matcher defines a rule to combine an instruction pair. */
-struct riscv_combiner_matcher
-{
-  /* Func to check the first/second insn in insn pair. */
-  riscv_combine_check check_1;
-  riscv_combine_check check_2;
-
-  /* Func to write the combined insn after check_2 passes.
-    The combined insn is written to the cached field in
-    riscv_combiner.  */
-  riscv_combine_check update;
-
-  /* Rturn TRUE if this matcher is available. */
-  riscv_combine_avail avail;
-};
-
-struct riscv_combiner
-{
-  /* Matcher list */
-  struct riscv_combiner_matcher *matcher;
-
-  /* idx is 0 if no insn is cached. If idx is not 0,
-    then an insn is cached through the matcher(check_1)
-    at the index idx-1 in matcher list. */
-  int idx;
-
-  /* Holding a cached insn information,
-     insn symbol, info and reloc type */
-  expressionS imm_expr;
-  struct riscv_cl_insn insn;
-  bfd_reloc_code_real_type imm_reloc;
-};
-
 static const char default_arch[] = DEFAULT_ARCH;
 static const char *default_arch_with_ext = DEFAULT_RISCV_ARCH_WITH_EXT;
 static const char *file_arch_str = NULL;
@@ -313,7 +269,6 @@ struct riscv_set_options
   int pic; /* Generate position-independent code.  */
   int rvc; /* Generate RVC code.  */
   int relax; /* Emit relocs the linker is allowed to relax.  */
-  int addibne; /* Xxlcz subext addibne instruction */
   int arch_attr; /* Emit architecture and privileged elf attributes.  */
   int csr_check; /* Enable the CSR checking.  */
 };
@@ -323,7 +278,6 @@ static struct riscv_set_options riscv_opts =
   0, /* pic */
   0, /* rvc */
   1, /* relax */
-  0, /* addibne */
   DEFAULT_RISCV_ATTR, /* arch_attr */
   0, /* csr_check */
 };
@@ -415,7 +369,6 @@ struct riscv_option_stack
   struct riscv_option_stack *next;
   struct riscv_set_options options;
   riscv_subset_list_t *subset_list;
-  int no_addibne_flag;
 };
 
 static struct riscv_option_stack *riscv_opts_stack = NULL;
@@ -552,8 +505,6 @@ static bool explicit_attr = false;
 static bool explicit_priv_attr = false;
 
 static char *expr_parse_end;
-/* Instruction pair combiner */
-static struct riscv_combiner *insn_combiner[256] = {0};
 
 /* Macros for encoding relaxation state for RVC branches and far jumps.  */
 #define RELAX_BRANCH_ENCODE(uncond, rvc, length)	\
@@ -1535,21 +1486,6 @@ reglist_lookup (char **s, unsigned *reg_list)
   return *reg_list == 0 ? false : true;
 }
 
-static int
-riscv_xl_pack_addibne_scale (offsetT imm)
-{
-  switch (imm)
-    {
-    case 1: imm = 0b00; break;
-    case 2: imm = 0b01; break;
-    case 4: imm = 0b10; break;
-    case 8: imm = 0b11; break;
-    default:
-      return -1;
-    }
-  return imm;
-}
-
 #define USE_BITS(mask,shift) (used_bits |= ((insn_t)(mask) << (shift)))
 #define USE_IMM(n, s) \
   (used_bits |= ((insn_t)((1ull<<n)-1) << (s)))
@@ -2146,10 +2082,19 @@ riscv_apply_const_reloc (bfd_reloc_code_real_type reloc_type, bfd_vma value)
    ADDRESS_EXPR is an operand of the instruction to be used with
    RELOC_TYPE.  */
 
+static void macro (struct riscv_cl_insn *, expressionS *,
+		   bfd_reloc_code_real_type *);
+
 static void
 append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
 	     bfd_reloc_code_real_type reloc_type)
 {
+  if (ip->insn_mo->pinfo == INSN_MACRO)
+    {
+      macro (ip, address_expr, &reloc_type);
+      return;
+    }
+
   dwarf2_emit_insn (0);
 
   if (reloc_type != BFD_RELOC_UNUSED)
@@ -2208,218 +2153,6 @@ append_insn (struct riscv_cl_insn *ip, expressionS *address_expr,
       frag_wane (frag_now);
       frag_new (0);
 	}
-}
-
-/* Return TRUE if instruction combiner is available.  */
-static bool use_insn_combiner(void)
-{
-  return (riscv_subset_supports (&riscv_rps_as, "xxlczbri")
-	  && (xlen == 32) && (bool)is_c_file_flag
-	  && autogen_xxlcz_flag && !no_addibne_flag);
-}
-
-/* Cache an instruction when it passes check function */
-static void
-cache_an_insn (struct riscv_cl_insn *insn,
-		    expressionS *imm_expr,
-		    bfd_reloc_code_real_type reloc_type, int index)
-{
-  memcpy((void*)&(insn_combiner[index]->imm_expr),
-      (void*)imm_expr, sizeof(expressionS));
-  memcpy((void*)&(insn_combiner[index]->insn), (void*)insn,
-      sizeof(struct riscv_cl_insn));
-  insn_combiner[index]->imm_reloc = reloc_type;
-}
-
-static bool
-riscv_xlcz_addibne_1 (struct riscv_cl_insn *insn, expressionS *imm_expr,
-	const bfd_reloc_code_real_type reloc_type)
-{
-  int rd, rs1, scale;
-
-  if (insn->insn_mo->match != MATCH_ADDI
-      && insn->insn_mo->match != MATCH_C_ADDI)
-    return FALSE;
-
-  rd = EXTRACT_OPERAND (RD, insn->insn_opcode);
-  rs1 =  EXTRACT_OPERAND (RS1, insn->insn_opcode);
-  scale = riscv_xl_pack_addibne_scale(imm_expr->X_add_number);
-
-  if (insn->insn_mo->match == MATCH_ADDI
-      && rd == rs1
-      && scale != -1 && rd >= 5)
-    {
-
-    }
-  else if (insn->insn_mo->match == MATCH_C_ADDI && scale != -1 && rd >= 5)
-    {
-      cache_an_insn (insn, imm_expr, reloc_type, 0);
-      return TRUE;
-    }
-    else
-    {
-
-    }
-  return FALSE;
-}
-
-static bool
-riscv_xlcz_addibne_2 (struct riscv_cl_insn *insn,
-	expressionS *imm_expr ATTRIBUTE_UNUSED,
-	const bfd_reloc_code_real_type reloc_type ATTRIBUTE_UNUSED)
-{
-  offsetT label_loc, insn_loc, offset;
-  int rd_addi;
-  if (insn->insn_mo->match != MATCH_BNE
-      && insn->insn_mo->match != MATCH_C_BNEZ)
-    return FALSE;
-
-  rd_addi = EXTRACT_OPERAND (RD, insn_combiner[0]->insn.insn_opcode);
-	
-  if (insn->insn_mo->match == MATCH_BNE
-      && (((int)EXTRACT_OPERAND (RS1, insn->insn_opcode) == rd_addi) || (((int)EXTRACT_OPERAND (RS2, insn->insn_opcode) == rd_addi) && md_flag_idx == 0)))
-      {
-        if (imm_expr->X_op != O_constant
-            && S_IS_DEFINED (imm_expr->X_add_symbol) && ((md_flag_idx == 1) || (md_flag_idx == 0)))
-        {
-            label_loc = S_GET_VALUE (imm_expr->X_add_symbol);
-            insn_loc = frag_more (0) - frag_now->fr_literal;
-            offset = insn_loc - label_loc;
-
-            if(offset > 1023)
-            {
-                as_warn (_("addibne bne offset is %d\n"), (int)offset);
-                return FALSE; 
-            }
-	    return TRUE;   
-	}
-	else
-        {
-          return FALSE;
-        }
-      }
-  return FALSE;
-}
-
-static bool
-riscv_xlcz_addibne_out (struct riscv_cl_insn *insn, expressionS *imm_expr,
-	const bfd_reloc_code_real_type imm_reloc)
-{
-  offsetT label_loc, insn_loc, offset = 0;
-  if(imm_reloc)
-  {
-
-  }
-  if(offset)
-  {
-
-  }
-  int rd = EXTRACT_OPERAND (RD, insn_combiner[0]->insn.insn_opcode);
-  int scale = riscv_xl_pack_addibne_scale (
-                1 * insn_combiner[0]->imm_expr.X_add_number);
-
-  int rd_addi = EXTRACT_OPERAND (RD, insn_combiner[0]->insn.insn_opcode);
-  int xxc_rs;
-  
-  if((int)EXTRACT_OPERAND (RS2, insn->insn_opcode) == rd_addi)
-  {
-    xxc_rs =EXTRACT_OPERAND (RS1, insn->insn_opcode);
-  }
-  else
-  {
-    xxc_rs =EXTRACT_OPERAND (RS2, insn->insn_opcode);
-  }
-
-  /* decrement should be -1, -2, -4, or -8 */
-  gas_assert (scale != -1);
-
-  /* c.decbnez only supports backward jump, so when offset is
-     an immediate, then it should be a negative */
-  if (imm_expr->X_op == O_constant
-      && imm_expr->X_add_number > 0
-      && VALID_XL_ADDIBNE_IMM (1*imm_expr->X_add_number))
-    {
-      insn->insn_opcode = MATCH_XL_ADDIBNE;
-      INSERT_OPERAND (C_SCALE, *insn, scale);
-      INSERT_OPERAND (CRS1S, *insn, rd-8);
-      return TRUE;
-    }
-
-  /* check if decbnez can be compressed to c.decbnez
-     when branch to a label.
-    1. addressing expr is a label
-    2. the label is located above the inst (if it is defined)
-    3. the length of offset to label is valid rd field
-    4. regno of rd ranges from 8 to 15
-  */
-  //if (riscv_subset_supports (&riscv_rps_as, "xxlcz")
-  if (imm_expr->X_op != O_constant
-      && S_IS_DEFINED (imm_expr->X_add_symbol))
-    {
-      label_loc = S_GET_VALUE (imm_expr->X_add_symbol);
-      insn_loc = frag_more (0) - frag_now->fr_literal;
-      offset = insn_loc - label_loc;
-          {
-            insn->insn_opcode = MATCH_XL_ADDIBNE;
-            INSERT_OPERAND (XL_SCALE, *insn, scale);
-            INSERT_OPERAND (RD, *insn, rd_addi);
-            INSERT_OPERAND (RS1, *insn, xxc_rs);   
-            return TRUE;
-          }
-    }
-  	insn->insn_opcode = MATCH_XL_ADDIBNE;
-    INSERT_OPERAND (XL_SCALE, *insn, scale);
-    INSERT_OPERAND (RD, *insn, rd_addi);
-    INSERT_OPERAND (RS1, *insn, xxc_rs);
-  return TRUE;
-}
-
-/* Instruction pair matching table.  */
-static struct riscv_combiner_matcher riscv_comb_matchers [] = {
-   { riscv_xlcz_addibne_1, riscv_xlcz_addibne_2, riscv_xlcz_addibne_out, use_insn_combiner },
-   { NULL, NULL, NULL, NULL },
-};
-
-/* Initialize instruction pair combiner */
-static void
-init_insn_combiner (void)
-{
-    if (!insn_combiner[0])
-    {
-      for(int ii = 0; ii < 256; ii++)
-      {
-        insn_combiner[ii] = (struct riscv_combiner *)
-	      xmalloc (sizeof (struct riscv_combiner));
-        insn_combiner[ii]->idx = 0;
-        insn_combiner[ii]->matcher = riscv_comb_matchers;
-      }
-    }
-}
-
-/* Return TRUE if combiner has cached one instruction.  */
-static bool
-has_cached_insn (void)
-{
-  return use_insn_combiner ()
-      && insn_combiner[0]
-      && insn_combiner[0]->idx > 0;
-}
-
-/* Append a cached instruction.  */
-static void
-release_cached_insn (int start)
-{
-  if((insn_combiner[0]->idx > 0) && use_insn_combiner ())
-  {
-    for(int ii = start; ii <= md_flag_idx; ii++)
-    {
-        append_insn (&insn_combiner[ii]->insn,
-          &insn_combiner[ii]->imm_expr,
-          insn_combiner[ii]->imm_reloc);
-        insn_combiner[ii]->idx = 0;
-    }
-    md_flag_idx = 0;
-    }
 }
 
 /* Build an instruction created by a macro expansion.  This is passed
@@ -5032,170 +4765,6 @@ char* trim_left(char *str)
     return output;
 }
 
-static
-void riscv_append_insn (struct riscv_cl_insn *insn, expressionS *imm_expr,
-  bfd_reloc_code_real_type imm_reloc)
-{
-  long temp = 0;
-  int local_label_step = 0;
-  char *input_char = (input_line_pointer + 1);
-  int mask = insn->insn_mo->mask;
-	
-  if (insn->insn_mo->pinfo == INSN_MACRO)
-    {
-      if(mask == M_CALL)
-      {
-        if (use_insn_combiner ())
-        {
-          if (insn_combiner[0]->idx)
-          {
-            release_cached_insn (0);
-            macro (insn, imm_expr, &imm_reloc);
-            md_flag_idx = 0;
-            return;
-          }
-        }
-      }
-      macro (insn, imm_expr, &imm_reloc);
- 
-      return;
-    }
-
-  if (use_insn_combiner ())
-    {
-      init_insn_combiner ();
-      struct riscv_combiner_matcher *matchers = insn_combiner[0]->matcher;
-      unsigned idx;
-    char *next_char = trim_left(input_char);
-    /*
-    The logic for determining local labels in RISC-V involves setting LOCAL_LABELS_FB=1. 
-    This allows the use of internal labels in handwritten RISC-V assembly code. 
-    When Binutils parses instructions, 
-    it can utilize the global variable input_line_pointer to 
-    check whether the next line represents an internal label.
-    */
-
-     if(*next_char == '.' && insn_combiner[0]->idx)
-     {
-        if(next_char[1]=='b' && next_char[2]=='y' && next_char[3]=='t' && next_char[4]=='e')
-        {
-
-        }
-        else
-        {
-          if((next_char[1]=='L' && ISDIGIT(next_char[2])) || (next_char[1]=='l' && next_char[2]=='o' && next_char[3]=='c'))
-          {
-
-          }
-          else
-          {
-            release_cached_insn (0);
-            append_insn (insn, imm_expr, imm_reloc);
-            md_flag_idx = 0;
-            return;
-          }
-        }
-     }
-
-     while (ISDIGIT (*next_char))
-     {
-        local_label_step = 1;
-        const long digit = *next_char - '0';
-        if (temp > (INT_MAX - digit) / 10)
-        {
-          if((*next_char == ':'))
-          {
-            as_bad (_("local label too large"));
-          }
-          temp = -1;
-          break;
-        }
-        temp = temp * 10 + digit;
-        next_char = next_char + 1;
-     }
-
-     //When parsing reaches the end of a line, it indicates a match with a local label.
-     // LOCAL_LABELS_FB = 1 next_char is :
-     // LOCAL_LABELS_DOLLAR =1. .local_label: is .local_label$:
-     if(local_label_step)
-     {
-        if((*next_char == ':') || ((*next_char == '$') && (*(next_char+1) == ':')))
-        {
-            // maybe local label is 0 ok
-            if(temp >= 0)
-            {
-              release_cached_insn (0);
-              append_insn (insn, imm_expr, imm_reloc);
-              md_flag_idx = 0;
-              return;
-            }
-        }
-     }
-      /* if one insn is cached, we now check the second insn */
-    if (insn_combiner[0]->idx)
-	  {
-	   idx = insn_combiner[0]->idx - 1;
-
-     if(((insn->insn_mo->pinfo) & INSN_BRANCH) || ((insn->insn_mo->pinfo) & INSN_CONDBRANCH) || ((insn->insn_mo->pinfo) & INSN_JSR))
-     {
-          if (insn->insn_mo->match != MATCH_BNE
-        && insn->insn_mo->match != MATCH_C_BNEZ)
-        {
-            release_cached_insn (0);
-            append_insn (insn, imm_expr, imm_reloc);
-            md_flag_idx = 0;
-            return;
-        }
-     }
-
-     if (insn->insn_mo->match == MATCH_ADDI || insn->insn_mo->match == MATCH_C_ADDI)
-     {
-	    release_cached_insn (0);
-            append_insn (insn, imm_expr, imm_reloc);
-            md_flag_idx = 0;
-            return;
-     }
-
-     if(md_flag_idx >= 32)
-     {
-        release_cached_insn (0);
-        append_insn (insn, imm_expr, imm_reloc);
-        md_flag_idx = 0;
-        return;
-     }
-
-     if (matchers[idx].check_2 (insn, imm_expr, imm_reloc))
-	    {
-	      matchers[idx].update (insn, imm_expr, imm_reloc);
-	      release_cached_insn (1);
-        imm_reloc = BFD_RELOC_RISCV_XL_ADDIBNE;
-	      append_insn (insn, imm_expr, imm_reloc);
-        insn_combiner[0]->idx = 0;
-        md_flag_idx = 0;
-	      return;
-	    }
-      md_flag_idx = md_flag_idx + 1;
-      cache_an_insn (insn, imm_expr, imm_reloc, md_flag_idx);
-      return;
-	}
-
-      gas_assert (insn_combiner[0]->idx == 0);
-      // 查找matchers列表
-      for (idx = 0; matchers[idx].check_1 != NULL; idx++)
-	{
-	  if (!matchers[idx].avail())
-	    continue;
-
-	  if (matchers[idx].check_1 (insn, imm_expr, imm_reloc))
-	    {
-	      insn_combiner[0]->idx = idx + 1;
-        return;
-	    }
-	  }
-  }
-  append_insn (insn, imm_expr, imm_reloc);
-}
-
 void
 md_assemble (char *str)
 {
@@ -5228,7 +4797,7 @@ md_assemble (char *str)
       return;
     }
 
-  riscv_append_insn (&insn, &imm_expr, imm_reloc);
+  append_insn (&insn, &imm_expr, imm_reloc);
 }
 
 const char *
@@ -5256,10 +4825,6 @@ enum options
   OPTION_MABI,
   OPTION_RELAX,
   OPTION_NO_RELAX,
-  OPTION_ADDIBNE,
-  OPTION_NO_ADDIBNE,
-  OPTION_AUTOGEN_XXLCZ,
-  OPTION_NO_AUTOGEN_XXLCZ,
   OPTION_ARCH_ATTR,
   OPTION_NO_ARCH_ATTR,
   OPTION_CSR_CHECK,
@@ -5280,10 +4845,6 @@ const struct option md_longopts[] =
   {"mabi", required_argument, NULL, OPTION_MABI},
   {"mrelax", no_argument, NULL, OPTION_RELAX},
   {"mno-relax", no_argument, NULL, OPTION_NO_RELAX},
-  {"maddibne", no_argument, NULL, OPTION_ADDIBNE},
-  {"mno-addibne", no_argument, NULL, OPTION_NO_ADDIBNE},
-  {"mautogen-xxlcz", no_argument, NULL, OPTION_AUTOGEN_XXLCZ},
-  {"mno-autogen-xxlcz", no_argument, NULL, OPTION_NO_AUTOGEN_XXLCZ},
   {"march-attr", no_argument, NULL, OPTION_ARCH_ATTR},
   {"mno-arch-attr", no_argument, NULL, OPTION_NO_ARCH_ATTR},
   {"mcsr-check", no_argument, NULL, OPTION_CSR_CHECK},
@@ -5352,24 +4913,6 @@ md_parse_option (int c, const char *arg)
 
     case OPTION_NO_RELAX:
       riscv_opts.relax = false;
-      break;
-    
-    case OPTION_ADDIBNE:
-      riscv_opts.addibne = true;
-      no_addibne_flag = 0;
-      break;
-
-    case OPTION_NO_ADDIBNE:
-      riscv_opts.addibne = false;
-      no_addibne_flag = 1;
-      break;
-
-    case OPTION_AUTOGEN_XXLCZ:
-      autogen_xxlcz_flag = 1;
-      break;
-
-    case OPTION_NO_AUTOGEN_XXLCZ:
-      autogen_xxlcz_flag = 0;
       break;
 
     case OPTION_ARCH_ATTR:
@@ -5909,20 +5452,6 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
     riscv_opts.relax = true;
   else if (strcmp (name, "norelax") == 0)
     riscv_opts.relax = false;
-  else if (strcmp (name, "addibne") == 0)
-    {
-      riscv_opts.addibne = true;
-      no_addibne_flag = 0;
-    }
-  else if (strcmp (name, "noaddibne") == 0)
-  {
-    no_addibne_flag = 1;
-    riscv_opts.addibne = false;
-  }
-  else if (strcmp (name, "autogen-xxlcz") == 0)
-    autogen_xxlcz_flag = 1;
-  else if (strcmp (name, "no-autogen-xxlcz") == 0)
-    autogen_xxlcz_flag = 0;
   else if (strcmp (name, "csr-check") == 0)
     riscv_opts.csr_check = true;
   else if (strcmp (name, "no-csr-check") == 0)
@@ -5949,7 +5478,6 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
       s->next = riscv_opts_stack;
       s->options = riscv_opts;
       s->subset_list = riscv_rps_as.subset_list;
-      s->no_addibne_flag = no_addibne_flag;
       riscv_opts_stack = s;
       riscv_rps_as.subset_list = riscv_copy_subset_list (s->subset_list);
     }
@@ -5966,7 +5494,6 @@ s_riscv_option (int x ATTRIBUTE_UNUSED)
 	  riscv_opts_stack = s->next;
 	  riscv_opts = s->options;
 	  riscv_rps_as.subset_list = s->subset_list;
-	  no_addibne_flag = s->no_addibne_flag;
 	  riscv_release_subset_list (release_subsets);
 	  free (s);
 	}
@@ -6206,20 +5733,6 @@ tc_gen_reloc (asection *section ATTRIBUTE_UNUSED, fixS *fixp)
 bfd_boolean
 riscv_cleanup (void)
 {
-    /* Assembly code can starts with label, but the combiner is initialized
-      when gas meets the first instruction. So we need to check the combiner
-      is initialized or not when call cleanup. */
-  if (use_insn_combiner ()
-      && insn_combiner[0]
-      && (insn_combiner[0]->idx))
-    {
-      for(int ii = 0; ii <= md_flag_idx; ii++)
-      {
-        append_insn (&(insn_combiner[ii]->insn), &(insn_combiner[ii]->imm_expr), insn_combiner[ii]->imm_reloc);
-        insn_combiner[ii]->idx = 0;
-      }
-    }
-    md_flag_idx = 0;
   return TRUE;
 }
 
@@ -6401,10 +5914,6 @@ RISC-V options:\n\
   -mabi=ABI                   set the RISC-V ABI\n\
   -mrelax                     enable relax (default)\n\
   -mno-relax                  disable relax\n\
-  -maddibne                   enable addibne\n\
-  -mno-addibne                disable addibne (default)\n\
-  -mautogen-xxlcz             enable nuclei xxlcz autogen (addibne needs this)\n\
-  -mno-autogen-xxlcz          disable nuclei xxlcz autogen (default)\n\
   -march-attr                 generate RISC-V arch attribute\n\
   -mno-arch-attr              don't generate RISC-V arch attribute\n\
   -mcsr-check                 enable the csr ISA and privilege spec version checks\n\
@@ -6616,8 +6125,6 @@ riscv_insert_uleb128_fixes (bfd *abfd ATTRIBUTE_UNUSED,
 {
   segment_info_type *seginfo = seg_info (sec);
   struct frag *fragP;
-  if (has_cached_insn ())
-    release_cached_insn (0);
 
   subseg_set (sec, 0);
 
@@ -6668,16 +6175,6 @@ riscv_md_finish (void)
 void
 riscv_md_end (void)
 {
-  if (use_insn_combiner ()
-	    && insn_combiner[0])
-  {
-    md_flag_idx = 0;
-    for(int ii =0; ii < 256; ii++)
-    {
-      insn_combiner[ii]->idx = 0;
-      free (insn_combiner[ii]);
-    }
-  }
   htab_delete (riscv_pcrel_hi_fixup_hash);
 }
 
@@ -6734,11 +6231,7 @@ s_riscv_attribute (int ignored ATTRIBUTE_UNUSED)
   int tag = obj_elf_vendor_attribute (OBJ_ATTR_PROC);
   unsigned old_xlen;
   obj_attribute *attr;
-  
-  if(use_insn_combiner())
-  {
-    init_insn_combiner();
-  }
+
   explicit_attr = true;
   switch (tag)
     {
@@ -6828,69 +6321,18 @@ riscv_elf_copy_symbol_attributes (symbolS *dest, symbolS *src)
     }
 }
 
-static void
-cons_break_addibne (int x ATTRIBUTE_UNUSED)
-{
-    if (use_insn_combiner ())
-    {
-      if(insn_combiner[0] != NULL)
-      {
-        if (insn_combiner[0]->idx)
-        {
-            release_cached_insn (0);
-            md_flag_idx = 0;
-          }
-      }
-    }
-    cons(x);
-}
-
-static void
-insn_break_addibne (int x ATTRIBUTE_UNUSED)
-{
-    if (use_insn_combiner ())
-    {
-      if(insn_combiner[0] != NULL)
-      {
-        if (insn_combiner[0]->idx)
-        {
-            release_cached_insn (0);
-            md_flag_idx = 0;
-        }
-      }
-    }
-    s_riscv_insn(x);
-}
-
-static void
-option_break_addibne (int x ATTRIBUTE_UNUSED)
-{
-    if (use_insn_combiner ())
-    {
-      if(insn_combiner[0] != NULL)
-      {
-        if (insn_combiner[0]->idx)
-        {
-            release_cached_insn (0);
-            md_flag_idx = 0;
-        }
-      }
-    }
-    s_riscv_option(x);
-}
-
 /* RISC-V pseudo-ops table.  */
 static const pseudo_typeS riscv_pseudo_table[] =
 {
-  {"option", option_break_addibne, 0},
-  {"half", cons_break_addibne, 2},
-  {"word", cons_break_addibne, 4},
-  {"dword", cons_break_addibne, 8},
+  {"option", s_riscv_option, 0},
+  {"half", cons, 2},
+  {"word", cons, 4},
+  {"dword", cons, 8},
   {"dtprelword", s_dtprel, 4},
   {"dtpreldword", s_dtprel, 8},
   {"uleb128", s_riscv_leb128, 0},
   {"sleb128", s_riscv_leb128, 1},
-  {"insn", insn_break_addibne, 0},
+  {"insn", s_riscv_insn, 0},
   {"attribute", s_riscv_attribute, 0},
   {"variant_cc", s_variant_cc, 0},
   {"float16", float_cons, 'h'},
