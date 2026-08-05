@@ -3931,29 +3931,55 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
           if (imm_expr->X_add_number<0 || imm_expr->X_add_number>31) break;
           ip->insn_opcode |= ENCODE_I5_1_TYPE_UIMM (imm_expr->X_add_number);
           ++oparg;
-        /* nuclei addibne */
+        /* nuclei addibne: bK is the SIGNED decrement addend (-1/-2/-4/-8) as
+           emitted by gcc; derive the 2-bit SCALE field from it
+           (-1->0, -2->1, -4->2, -8->3).  */
         } else if (oparg[1]=='K') {
           my_getExpression (imm_expr, asarg);
           check_absolute_expr (ip, imm_expr, FALSE);
           asarg = expr_parse_end;
-          if (imm_expr->X_add_number<0 || imm_expr->X_add_number>3)
-          {
-            as_bad (_("%ld constant out of range:[0, %d]"),imm_expr->X_add_number, 3);
-            break;
-          }
-          ip->insn_opcode |= ENCODE_XL_ADDIBNE_SCALE(imm_expr->X_add_number);
+          int scale;
+          switch (imm_expr->X_add_number)
+            {
+            case -1: scale = 0; break;
+            case -2: scale = 1; break;
+            case -4: scale = 2; break;
+            case -8: scale = 3; break;
+            default:
+              as_bad (_("xl.addibne addend must be one of -1/-2/-4/-8 (got %ld)"),
+                      (long) imm_expr->X_add_number);
+              scale = 0;
+              break;
+            }
+          ip->insn_opcode |= ENCODE_XL_ADDIBNE_SCALE (scale);
           ++oparg;
 
+        /* nuclei addibne: bk is the branch target.
+           - O_symbol (label, as emitted by gcc): hand the expression to the
+             fixup machinery via BFD_RELOC_RISCV_XL_ADDIBNE; the linker resolves
+             the offset and encodes it.  Do NOT call check_absolute_expr here
+             (it rejects symbols -- cf. the 'p' branch operand).
+           - O_constant (raw numeric offset 0..1024): encode ~x+1 inline.  */
         } else if (oparg[1]=='k') {
           my_getExpression (imm_expr, asarg);
-          check_absolute_expr (ip, imm_expr, FALSE);
           asarg = expr_parse_end;
-          if (imm_expr->X_add_number<0 || imm_expr->X_add_number>1024) 
-          {
-            as_bad (_("%ld constant out of range:[1, %d] << 20"),imm_expr->X_add_number, 9);
-            break;
-          }
-          ip->insn_opcode |= ENCODE_XL_ADDIBNE_IMM(~(imm_expr->X_add_number) + 1);
+          if (imm_expr->X_op == O_symbol)
+            {
+              *imm_reloc = BFD_RELOC_RISCV_XL_ADDIBNE;
+            }
+          else
+            {
+              check_absolute_expr (ip, imm_expr, FALSE);
+              if (imm_expr->X_add_number < 0
+                  || imm_expr->X_add_number > 1024)
+                {
+                  as_bad (_("xl.addibne offset out of range [0, 1024] (got %ld)"),
+                          (long) imm_expr->X_add_number);
+                  break;
+                }
+              ip->insn_opcode |=
+                ENCODE_XL_ADDIBNE_IMM (~(imm_expr->X_add_number) + 1);
+            }
           ++oparg;
         } else if (oparg[1]=='L') {
           ++oparg;
