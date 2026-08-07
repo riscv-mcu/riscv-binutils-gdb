@@ -2321,6 +2321,13 @@ arange_add (struct comp_unit *unit, struct arange *first_arange,
   if (low_pc == high_pc)
     return true;
 
+  /* Ignore inverted/wrapping ranges.  A range with low_pc > high_pc is not a
+     valid [low, high) interval; feeding it to insert_arange_in_trie would make
+     the trie span every bucket at every level (clamped_high_pc - 1 underflows)
+     and allocate exponentially many nodes, exhausting memory.  */
+  if (low_pc > high_pc)
+    return true;
+
   if (trie_root != NULL)
     {
       *trie_root = insert_arange_in_trie (unit->file->bfd_ptr,
@@ -3702,6 +3709,17 @@ read_ranges (struct comp_unit *unit, struct arange *arange,
   ranges_ptr = unit->file->dwarf_ranges_buffer + offset;
   ranges_end = unit->file->dwarf_ranges_buffer + unit->file->dwarf_ranges_size;
 
+  /* The base-address-selection entry's first value is the largest address
+     representable in addr_size bytes.  read_address may return that value
+     zero- or sign-extended, so compare the masked value against addr_max
+     rather than against (bfd_vma) -1 (which is only correct for the host
+     word size).  Otherwise a 32-bit target whose backend does not set
+     sign_extend_vma (e.g. RISC-V) would miss the sentinel and misread
+     (0xFFFFFFFF, 0) as the inverted range [0xFFFFFFFF, 0).  */
+  bfd_vma addr_max = (unit->addr_size == sizeof (bfd_vma))
+		       ? (bfd_vma) -1
+		       : ((bfd_vma) 1 << (unit->addr_size * 8)) - 1;
+
   for (;;)
     {
       bfd_vma low_pc;
@@ -3716,7 +3734,7 @@ read_ranges (struct comp_unit *unit, struct arange *arange,
 
       if (low_pc == 0 && high_pc == 0)
 	break;
-      if (low_pc == (bfd_vma) -1 && high_pc != (bfd_vma) -1)
+      if ((low_pc & addr_max) == addr_max && (high_pc & addr_max) != addr_max)
 	base_address = high_pc;
       else
 	{
