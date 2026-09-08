@@ -1476,7 +1476,7 @@ riscv_search_mapping_symbol (bfd_vma memaddr,
 
       /* No further mapping symbol has been found, indicating that the boundary
 	 of the current mapping symbol is the end of this section.  */
-      if (!found_next)
+      if (!found_next && info->section)
 	last_map_symbol_boundary = info->section->vma + info->section->size;
     }
 
@@ -1517,7 +1517,7 @@ riscv_data_length (bfd_vma memaddr,
 	    }
 	}
     }
-  if (!found)
+  if (!found && info->section)
     {
       /* Do not set the length which exceeds the section size.  */
       bfd_vma offset = info->section->vma + info->section->size;
@@ -1604,7 +1604,7 @@ riscv_disassemble_jvt (bfd_vma memaddr, insn_t data,
 		       disassemble_info *info)
 {
   struct riscv_private_data *pd = info->private_data;
-  if (pd == NULL || pd->xlen == 0)
+  if (pd == NULL || pd->xlen == 0 || info->section == NULL)
     return -1;
 
   bfd_size_type entry_size = pd->xlen / 8;
@@ -1726,7 +1726,8 @@ print_insn_riscv (bfd_vma memaddr, struct disassemble_info *info)
   last_map_state = mstate;
 
   /* Set the size to dump.  */
-  if (strcmp (info->section->name, TABLE_JUMP_SEC_NAME) == 0)
+  if (info->section != NULL
+      && strcmp (info->section->name, TABLE_JUMP_SEC_NAME) == 0)
     {
       struct riscv_private_data *pd = info->private_data;
       riscv_set_xlen_from_elf (pd, info);
