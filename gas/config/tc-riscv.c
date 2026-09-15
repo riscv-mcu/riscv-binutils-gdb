@@ -3922,9 +3922,10 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
           if (imm_expr->X_add_number<0 || imm_expr->X_add_number>31) break;
           ip->insn_opcode |= ENCODE_I5_1_TYPE_UIMM (imm_expr->X_add_number);
           ++oparg;
-        /* nuclei addibne: bK is the SIGNED decrement addend (-1/-2/-4/-8) as
-           emitted by gcc; derive the 2-bit SCALE field from it
-           (-1->0, -2->1, -4->2, -8->3).  */
+        /* nuclei addibne: bK is the positive scale (1/2/4/8) as emitted by
+           gcc; it maps straight to the 2-bit SCALE field (1->0, 2->1,
+           4->2, 8->3).  The instruction performs rd = rd + scale and
+           branches while rs1 != rd.  */
         } else if (oparg[1]=='K') {
           my_getExpression (imm_expr, asarg);
           check_absolute_expr (ip, imm_expr, FALSE);
@@ -3932,12 +3933,12 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
           int scale;
           switch (imm_expr->X_add_number)
             {
-            case -1: scale = 0; break;
-            case -2: scale = 1; break;
-            case -4: scale = 2; break;
-            case -8: scale = 3; break;
+            case 1: scale = 0; break;
+            case 2: scale = 1; break;
+            case 4: scale = 2; break;
+            case 8: scale = 3; break;
             default:
-              as_bad (_("xl.addibne addend must be one of -1/-2/-4/-8 (got %ld)"),
+              as_bad (_("xl.addibne scale must be one of 1/2/4/8 (got %ld)"),
                       (long) imm_expr->X_add_number);
               scale = 0;
               break;
@@ -3962,9 +3963,10 @@ riscv_ip (char *str, struct riscv_cl_insn *ip, expressionS *imm_expr,
             {
               check_absolute_expr (ip, imm_expr, FALSE);
               if (imm_expr->X_add_number < 0
-                  || imm_expr->X_add_number > 1024)
+                  || !VALID_XL_ADDIBNE_IMM (imm_expr->X_add_number))
                 {
-                  as_bad (_("xl.addibne offset out of range [0, 1024] (got %ld)"),
+                  as_bad (_("xl.addibne offset out of range [0, 1022] "
+                            "(even, got %ld)"),
                           (long) imm_expr->X_add_number);
                   break;
                 }
