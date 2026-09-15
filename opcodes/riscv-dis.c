@@ -628,7 +628,11 @@ print_insn_args (const char *oparg, insn_t l, bfd_vma pc, disassemble_info *info
 				((int) EXTRACT_I5_1_TYPE_UIMM (l))&0x1F);
 			break;
 		case 'K':
-			print (info->stream, dis_style_immediate, "%d", ((int) EXTRACT_XL_ADDIBNE_SCALE (l))&0x03);
+			/* Print the positive scale (1/2/4/8) the assembler
+			   expects, not the raw SCALE field, so the disassembly
+			   is valid input again.  */
+			print (info->stream, dis_style_immediate, "%d",
+			       1 << (EXTRACT_XL_ADDIBNE_SCALE (l) & 0x03));
 			break;
 		case 'k':
 			info->target = pc - (((int) (~EXTRACT_XL_ADDIBNE_IMM (l)) + 1)&0x3FF);
