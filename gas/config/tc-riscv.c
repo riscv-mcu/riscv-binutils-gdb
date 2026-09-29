@@ -5854,18 +5854,29 @@ md_convert_frag_branch (fragS *fragp)
 
       /* Invert the branch condition.  Branch over the jump.  */
       insn = bfd_getl32 (buf);
-      if ((insn & MATCH_XL_ADDIBNE) != MATCH_XL_ADDIBNE)
-      {
-	if(((insn & MATCH_XL_BEQI) != MATCH_XL_BEQI) && ((insn & MATCH_XL_BNEI) != MATCH_XL_BNEI))
+      if ((insn & MASK_XL_ADDIBNE) == MATCH_XL_ADDIBNE)
 	{
-            insn ^= MATCH_BEQ ^ MATCH_BNE;
-            insn |= ENCODE_BTYPE_IMM (8);
+	  /* xl.addibne branches backward only (pc - uimm), so it cannot
+	     skip over an inserted forward jump: a fused out-of-range
+	     add+branch cannot be relaxed.  Fail loudly instead of
+	     silently encoding a bogus offset.  */
+	  as_bad (_("xl.addibne branch out of range"));
+	  insn |= ENCODE_XL_ADDIBNE_IMM (8);
 	}
-      }
+      else if ((insn & MASK_XL_BEQI) == MATCH_XL_BEQI
+	       || (insn & MASK_XL_BNEI) == MATCH_XL_BNEI)
+	{
+	  /* Invert xl.beqi <-> xl.bnei (funct3 bits 14:13) and branch
+	     over the jump.  The 8-byte displacement uses the standard
+	     B-type layout shared by the 'p' operand and the decoders.  */
+	  insn ^= MATCH_XL_BEQI ^ MATCH_XL_BNEI;
+	  insn |= ENCODE_BTYPE_IMM (8);
+	}
       else
-      {
-        insn |= ENCODE_XL_ADDIBNE_IMM (8);
-      }
+	{
+	  insn ^= MATCH_BEQ ^ MATCH_BNE;
+	  insn |= ENCODE_BTYPE_IMM (8);
+	}
       bfd_putl32 (insn, buf);
       buf += 4;
 
